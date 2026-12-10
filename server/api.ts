@@ -15,6 +15,7 @@ import { lmStudioBase, lmStudioFetch } from './lm-studio.ts'
 import { readModelConfig } from './model-config.ts'
 import { clearCapabilityCache, reasoningCapability, toModelConfig, withOffOption } from './capabilities.ts'
 import { ModelLoader } from './model-load.ts'
+import { ModelMemory, TooBigError } from './lm-memory.ts'
 import { FileError, makeFile } from './files.ts'
 import { SpeechError, Tracks, readSpeakRequest, synthesize, trackType } from './speech.ts'
 import { isVoice, speedOf } from '../src/lib/speech.ts'
@@ -230,6 +231,11 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
   const memories = new Memories(options.memoryDb)
   const models = state.models ??= newModelLoader(bus)
   const engine = new Engine(store, bus, undefined, state.engine, memories, models)
+  // Which models LM Studio holds in memory, for ejecting and loading them from Settings.
+  const memory = new ModelMemory(() => {
+    const c = store.getConfig()
+    return { base: c.lmStudioUrl, token: c.apiToken }
+  })
   /** `GET /api/health`: the process, its data file, the model server and the memory file. */
   const health = new HealthCheck({
     app: 'lm-chat',
@@ -331,6 +337,32 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
           void models.ensure(after)
         }
         json(res, 200, store.getPublicConfig())
+      }).catch((err: Error) => json(res, 400, { error: err.message }))
+      return undefined
+    }
+    // --- models in memory (Settings' list, with Eject and Load) --------
+    if (url === '/api/lm-memory' && method === 'GET') {
+      void memory.report()
+        .then((r) => json(res, 200, { ...r, error: null }))
+        .catch((err: Error) => json(res, 200, { models: [], totalBytes: 0, budgetBytes: 0, usedBytes: 0, errors: {}, error: err.message }))
+      return undefined
+    }
+    const memAction = /^\/api\/lm-memory\/(load|eject)$/.exec(url)
+    if (memAction && method === 'POST') {
+      void readBody(req).then(async (body) => {
+        const { model, force } = body as { model?: unknown; force?: unknown }
+        if (typeof model !== 'string' || !model) return json(res, 400, { error: 'Say which model.' })
+        try {
+          if (memAction[1] === 'eject') await memory.eject(model)
+          else {
+            const ctx = Number.parseInt(store.getConfig().contextLength, 10)
+            await memory.load(model, { force: force === true, ...(Number.isFinite(ctx) && ctx > 0 ? { contextLength: ctx } : {}) })
+          }
+          clearCapabilityCache()
+        } catch (err) {
+          return json(res, err instanceof TooBigError ? 409 : 400, { error: (err as Error).message, tooBig: err instanceof TooBigError })
+        }
+        json(res, 200, { ...(await memory.report()), error: null })
       }).catch((err: Error) => json(res, 400, { error: err.message }))
       return undefined
     }

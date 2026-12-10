@@ -8,6 +8,7 @@ import type { ReplyFont, ReplySize, ReplyStyle } from '../lib/replyStyle';
 import type { ModelConfig, ModelLoadState, PublicConfig } from '../types.ts';
 import { DEFAULT_SPEED, DEFAULT_VOICE, SPEEDS, VOICES } from '../lib/speech';
 import { speaker } from './SpeakButton';
+import ModelMemory from './ModelMemory';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -347,6 +348,13 @@ export default function SettingsSheet({
               case-sensitive and hand-typing loses the capitals.
             </div>
           </div>
+
+          <h3 className="sheet-h">Models in memory</h3>
+          <div className="hint">
+            What LM Studio has loaded, across all the apps on this Mac. Eject a model you&apos;re not using before
+            loading a big one; a chat on an ejected model loads it again when you send.
+          </div>
+          <ModelMemory inUse={[model, backgroundModel.trim()].filter(Boolean)} />
 
           <h3 className="sheet-h">Reply text (this device)</h3>
           <div className="field">

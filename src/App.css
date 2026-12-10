@@ -1565,3 +1565,21 @@ html, body, #root {
 .folder-delete-choices button.primary { background: var(--moss); border-color: var(--moss); color: var(--bg); }
 .folder-delete-choices button.danger-btn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 .folder-delete-choices button:active { opacity: 0.8; }
+
+/* Settings, Models in memory (components/ModelMemory.tsx; the same in cairn, whetstone and orrery). */
+.hint.bad { color: var(--rust); }
+.lmm { margin-top: 8px; }
+.lmm-meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 4px 0 2px; }
+.lmm-meter-fill { height: 100%; border-radius: 4px; background: var(--moss); transition: width 0.35s ease; }
+.lmm-meter-fill.over { background: var(--rust); }
+.lmm-list { list-style: none; margin: 8px 0 16px; padding: 0; }
+.lmm-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.lmm-main { flex: 1 1 auto; min-width: 0; }
+.lmm-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+.lmm-row:not(.loaded) .lmm-name { color: var(--paper-dim); }
+.lmm-sub { font-size: 12px; color: var(--paper-dim); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.lmm-tag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--moss-dim); color: var(--moss); font-size: 11px; vertical-align: 1px; }
+.lmm-btn { flex: 0 0 auto; min-width: 76px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: 14px; }
+.lmm-row.loaded .lmm-btn { border-color: var(--rust); color: var(--rust); }
+.lmm-btn:disabled { opacity: 0.5; }
+.lmm-link { background: none; border: none; padding: 0; color: var(--moss); text-decoration: underline; font-size: inherit; }

@@ -3,6 +3,9 @@ import type { Mock } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettingsSheet from './SettingsSheet.tsx'
+
+// Its own fetches would take these tests' stubbed replies; it has its own tests (ModelMemory.test.tsx).
+vi.mock('./ModelMemory', () => ({ default: () => null }))
 import type { ModelConfig, ModelLoadState, PublicConfig } from '../types.ts'
 
 const base: PublicConfig = {
