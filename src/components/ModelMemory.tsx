@@ -72,8 +72,8 @@ export default function ModelMemory({ base = '/api/lm-memory', inUse = [] }: {
     }
   }
 
-  if (!report) return <div className="hint">Asking LM Studio…</div>
-  if (report.error && !report.models.length) return <div className="hint bad">{report.error}</div>
+  if (!report) return <div className="lmm"><div className="hint">Asking LM Studio…</div></div>
+  if (report.error && !report.models.length) return <div className="lmm"><div className="hint bad">{report.error}</div></div>
 
   const pct = report.budgetBytes ? Math.min(100, (report.usedBytes / report.budgetBytes) * 100) : 0
   const over = report.usedBytes > report.budgetBytes
