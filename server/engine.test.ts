@@ -172,11 +172,11 @@ describe('request body', () => {
     expect(bodyOf(f).reasoning).toBe('xhigh')
   })
 
-  it('offers every chat deep-research and memory, whatever Settings or a folder once listed', async () => {
+  it('offers every chat deep-research, and memory when the chat turns it on, whatever Settings or a folder once listed', async () => {
     configure({ mcpTools: 'mcp/astrology-v2', memoryDefault: 'off' })
     const folder = store.createFolder('Astrology')
     store.updateFolder(folder.id, { mcpTools: 'mcp/tarot', memory: false })
-    store.patch(convId, { folderId: folder.id, tools: 'mcp/astrology-v2(verify_claim)' })
+    store.patch(convId, { folderId: folder.id, tools: 'mcp/astrology-v2(verify_claim)', memory: true })
     const f = streams([evt({ type: 'chat.end', result: {} })])
     vi.stubGlobal('fetch', f)
     await engine.runTurn(convId, 'hi')
@@ -489,38 +489,40 @@ describe('memory', () => {
   const plugins = (body: Record<string, unknown>): string[] =>
     ((body.integrations ?? []) as { id: string }[]).map((i) => i.id)
 
-  it('is on by default, whatever the old Settings default said', async () => {
-    configure({ memoryDefault: 'off' })
+  it('is off by default, whatever the old Settings default said', async () => {
+    configure({ memoryDefault: 'on' })
     const body = await turn()
-    expect(plugins(body)).toEqual(['mcp/deep-research', 'mcp/lm-chat-memory'])
-    expect(String(body.system_prompt)).toMatch(/Favorite color is green/)
+    expect(plugins(body)).toEqual(['mcp/deep-research'])
+    expect(String(body.system_prompt ?? '')).not.toMatch(/Favorite color is green/)
+    expect(messages().some((m) => m.role === 'tool')).toBe(false)
   })
 
   it('when on, gives the model the memory tools and what it has saved', async () => {
     configure({ systemPrompt: 'Be kind.' })
+    store.patch(convId, { memory: true })
     const body = await turn()
     expect(plugins(body)).toContain('mcp/lm-chat-memory')
     expect(String(body.system_prompt).startsWith(DATE_NOTE)).toBe(true)
     expect(String(body.system_prompt)).toMatch(/\n\nBe kind\.[\s\S]*\[a1\] Favorite color is green/)
   })
 
-  it('lets a chat turn it off with the brain button, and back on', async () => {
+  it('lets a chat turn it on with the brain button, and back off', async () => {
+    store.patch(convId, { memory: true })
+    expect(plugins(await turn())).toContain('mcp/lm-chat-memory')
     store.patch(convId, { memory: false })
     let body = await turn()
     expect(plugins(body)).toEqual(['mcp/deep-research'])
     expect(String(body.system_prompt ?? '')).not.toMatch(/green/)
-    store.patch(convId, { memory: true })
-    expect(plugins(await turn())).toContain('mcp/lm-chat-memory')
     store.patch(convId, { memory: null })
     body = await turn()
-    expect(plugins(body)).toContain('mcp/lm-chat-memory')
+    expect(plugins(body)).toEqual(['mcp/deep-research'])
   })
 
   it("ignores a folder's old memory switch and pick", async () => {
     remember('b2', 'Lives in Seattle', 2)
     const folder = store.createFolder('Travel')
     store.updateFolder(folder.id, { memory: false, memorySelection: ['b2'] })
-    store.patch(convId, { folderId: folder.id })
+    store.patch(convId, { folderId: folder.id, memory: true })
     const body = await turn()
     expect(plugins(body)).toContain('mcp/lm-chat-memory')
     expect(String(body.system_prompt)).toMatch(/Favorite color is green/)
@@ -528,6 +530,7 @@ describe('memory', () => {
   })
 
   it('shows which memories were loaded as a card before the reply, without a tool call', async () => {
+    store.patch(convId, { memory: true })
     await turn()
     const card = messages().find((m) => m.role === 'tool')!
     expect(card).toMatchObject({ name: 'memory', plugin: 'auto-loaded', failed: false })
@@ -537,7 +540,7 @@ describe('memory', () => {
 
   it('limits the prompt and the card to a chat\'s hand-picked memories, ignoring the rest', async () => {
     remember('b2', 'Lives in Seattle', 2)
-    store.patch(convId, { memorySelection: ['b2'] })
+    store.patch(convId, { memory: true, memorySelection: ['b2'] })
     const body = await turn()
     expect(String(body.system_prompt)).toMatch(/\[b2\] Lives in Seattle/)
     expect(String(body.system_prompt)).not.toMatch(/Favorite color is green/)
@@ -547,7 +550,7 @@ describe('memory', () => {
 
   it('an empty selection loads nothing, distinct from automatic', async () => {
     remember('b2', 'Lives in Seattle', 2)
-    store.patch(convId, { memorySelection: [] })
+    store.patch(convId, { memory: true, memorySelection: [] })
     const body = await turn()
     expect(String(body.system_prompt)).toMatch(/chose not to use any saved memories/)
     expect(messages().some((m) => m.role === 'tool')).toBe(false)
@@ -1704,7 +1707,7 @@ describe('tool calls written as text', () => {
     ])
     vi.stubGlobal('fetch', f)
     await engine.runTurn(convId, 'recent math breakthroughs?')
-    expect(ran).toEqual([['research', { query: 'math breakthroughs', fetch_count: 4 }, ['mcp/deep-research', 'mcp/lm-chat-memory']]])
+    expect(ran).toEqual([['research', { query: 'math breakthroughs', fetch_count: 4 }, ['mcp/deep-research']]])
     const after = messages().slice(1).filter((m) => m.role !== 'tool' || m.plugin !== 'auto-loaded')
     expect(after.map((m) => m.role)).toEqual(['tool', 'assistant'])
     expect(after[0]).toMatchObject({ name: 'research', plugin: 'mcp/deep-research', args: { query: 'math breakthroughs', fetch_count: 4 }, output: 'Pages: the Kakeya conjecture was proved in 3D.', failed: false })

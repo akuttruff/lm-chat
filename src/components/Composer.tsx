@@ -36,7 +36,7 @@ const MAX_ATTACHMENTS = 6
 
 export default function Composer({
   onSend, disabled, busy, onStop, reasoningLabel, onOpenReasoning, temporaryOn = false, onToggleTemporary,
-  memoryOn = true, onToggleMemory, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
+  memoryOn = false, onToggleMemory, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
 }: ComposerProps) {
   // The overflow menu at the end of the chip row: the actions you reach for
   // now and then (memories, temporary, export) live there, so the row stays

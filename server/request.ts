@@ -121,9 +121,9 @@ export async function requestFor(
     ? fitReasoning(requested, (await sources.capabilities(config)) ?? manifestCapability(config.model))
     : null
   if (reasoning) body.reasoning = reasoning
-  // Every chat gets the same tools: web research always, and memory unless
-  // this chat has the brain button off. Memory is on by default.
-  const memoryOn = conv.memory ?? true
+  // Every chat gets the same tools: web research always, and memory only
+  // when this chat has the brain button on. Memory is off by default.
+  const memoryOn = conv.memory ?? false
   const integrations = [{ type: 'plugin', id: RESEARCH_PLUGIN }]
   if (memoryOn) integrations.push({ type: 'plugin', id: MEMORY_PLUGIN })
   body.integrations = integrations

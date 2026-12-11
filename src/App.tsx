@@ -127,8 +127,8 @@ export default function App() {
   // A search hit being opened: which chat, and the message to scroll to.
   const [jump, setJump] = useState<{ id: string; messageId: string } | null>(null);
   const activeFolder = active ? folders.find((f) => f.id === active.folderId) : undefined;
-  // Memory is on unless this chat turned it off with the brain button.
-  const memoryOn = active?.memory ?? true;
+  // Memory is off unless this chat turned it on with the brain button.
+  const memoryOn = active?.memory ?? false;
   const temporaryOn = active?.temporary === true;
 
   // Nothing to talk to yet: get the server configured first.
