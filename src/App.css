@@ -1583,3 +1583,6 @@ html, body, #root {
 .lmm-row.loaded .lmm-btn { border-color: var(--rust); color: var(--rust); }
 .lmm-btn:disabled { opacity: 0.5; }
 .lmm-link { background: none; border: none; padding: 0; color: var(--moss); text-decoration: underline; font-size: inherit; }
+
+/* An image in a reply, shown as a link rather than loaded (MarkdownText.tsx). */
+.image-link { color: var(--paper-dim); font-size: 0.92em; word-break: break-all; }

