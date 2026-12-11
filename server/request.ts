@@ -1,6 +1,7 @@
 import type { Store } from './store.ts'
 import { fitReasoning, manifestCapability, type ReasoningCapability } from './capabilities.ts'
-import { MEMORY_PLUGIN, RESEARCH_PLUGIN, type Memories } from './memory.ts'
+import { MEMORY_PLUGIN, type Memories } from './memory.ts'
+import { type Integration, researchIntegration, yourLinks } from './tool-policy.ts'
 import { buildHistoryPrompt, historyLimit } from './history.ts'
 import type { Conversation, Folder, Message, MessageImage, ServerConfig } from '../src/types.ts'
 
@@ -121,10 +122,11 @@ export async function requestFor(
     ? fitReasoning(requested, (await sources.capabilities(config)) ?? manifestCapability(config.model))
     : null
   if (reasoning) body.reasoning = reasoning
-  // Every chat gets the same tools: web research always, and memory only
-  // when this chat has the brain button on. Memory is off by default.
+  // Every chat gets the same tools: web research always (fetch_page only
+  // once you've written a link: see tool-policy.ts), and memory only when
+  // this chat has the brain button on. Memory is off by default.
   const memoryOn = conv.memory ?? false
-  const integrations = [{ type: 'plugin', id: RESEARCH_PLUGIN }]
+  const integrations: Integration[] = [researchIntegration(yourLinks(text, history))]
   if (memoryOn) integrations.push({ type: 'plugin', id: MEMORY_PLUGIN })
   body.integrations = integrations
   // Every turn carries its own context, so no turn depends on the last one

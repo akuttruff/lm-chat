@@ -11,6 +11,7 @@ import { BackgroundJobs } from './background.ts'
 import { TailPublisher, replyStats, sseEvents } from './stream.ts'
 import { continuationInput, leakedToolCalls, mergeStats, toolResultText, visibleText } from './leaked-tools.ts'
 import type { ToolRunner } from './plugin-tools.ts'
+import { pluginsFor, yourLinks, type Integration } from './tool-policy.ts'
 import { AUTO_LOADED } from './memory.ts'
 import { Transcript, formatToolOutput, toolArgs, type ReplyMeta } from './transcript.ts'
 import { metaOf } from '../src/types.ts'
@@ -355,7 +356,10 @@ export class Engine {
 
       // One reply may take several rounds: when the model writes a tool call as text that LM Studio does not run,
       // it is run here (leaked-tools.ts, plugin-tools.ts) and the model carries on from where it stopped.
-      const plugins = ((body.integrations ?? []) as { id: string }[]).map((i) => i.id)
+      const integrations = (body.integrations ?? []) as Integration[]
+      const plugins = integrations.map((i) => i.id)
+      // The links you wrote: the only ones lm-chat itself will fetch_page.
+      const links = yourLinks(text, history)
       const roundStats: ReplyStats[] = []
       const results: string[] = []
       let shown = ''
@@ -501,7 +505,9 @@ export class Engine {
           status(`using ${call.name}...`)
           snapshot()
           try {
-            const { output, plugin } = await this.runTool(call.name, call.args, plugins)
+            const allowed = pluginsFor(call, integrations, links)
+            if ('refused' in allowed) throw new Error(allowed.refused)
+            const { output, plugin } = await this.runTool(call.name, call.args, allowed.plugins)
             transcript.nameTool(call.name, plugin, call.args)
             transcript.toolResult({ type: 'tool_call.success', tool_name: call.name, output })
             results.push(toolResultText(call, true, output))
