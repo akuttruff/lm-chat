@@ -393,8 +393,10 @@ export class Engine {
           transcript.messageDelta(piece)
         }
         const toolsBefore = transcript.produced.length
+        // A tool call LM Studio couldn't parse (the model left out "arguments", say): told to the model, not the end of the reply.
+        let unreadable: string | null = null
 
-        for await (const evt of sseEvents(res.body, armWatchdog)) {
+        reading: for await (const evt of sseEvents(res.body, armWatchdog)) {
           switch (evt.type) {
             case 'chat.start':
               if (evt.model_instance_id) instance = evt.model_instance_id
@@ -465,8 +467,14 @@ export class Engine {
               transcript.toolFailure(evt)
               snapshot()
               break
-            case 'error':
-              throw new Error(evt.error?.message || 'LM Studio reported an error')
+            case 'error': {
+              const message = evt.error?.message || 'LM Studio reported an error'
+              if (/failed to parse tool call/i.test(message) && round + 1 < MAX_TOOL_ROUNDS) {
+                unreadable = message
+                break reading
+              }
+              throw new Error(message)
+            }
             case 'chat.end': {
               completed = true
               if (evt.result?.response_id) {
@@ -480,6 +488,20 @@ export class Engine {
             default:
               break
           }
+        }
+        if (unreadable) {
+          show(true)
+          transcript.toolFailure({ type: 'tool_call.failure', reason: `LM Studio couldn't read this call: ${unreadable}` })
+          const name = [...transcript.produced].reverse().find((m) => m.role === 'tool')?.name || 'the tool'
+          results.push(
+            `[${name} was not run: LM Studio couldn't read the call (${unreadable}). If you still need it, call it again ` +
+            `with its parameters inside "arguments", like {"name": "${name}", "arguments": {...}}.]`,
+          )
+          transcript.endMessage(meta())
+          snapshot()
+          status('thinking...')
+          console.log(`[engine] tool call LM Studio couldn't parse; asking the model again (${unreadable})`)
+          continue
         }
         if (!completed) break
         show(true)

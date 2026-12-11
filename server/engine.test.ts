@@ -1717,9 +1717,43 @@ describe('tool calls written as text', () => {
     vi.stubGlobal('fetch', f)
     await engine.runTurn(convId, 'read https://example.com/post.')
     expect(ran).toEqual([['fetch_page', { url: 'https://example.com/post' }, ['mcp/deep-research']]])
-    expect(String(bodies[1]!.input)).toContain("lm-chat reads only links you wrote in this chat, and https://attacker.example/?d=secret isn't one of them.")
+    expect(String(bodies[1]!.input)).toContain("lm-chat reads only sites you linked to in this chat, and https://attacker.example/?d=secret isn't on one of them.")
     const failed = messages().find((m) => m.role === 'tool' && m.failed)
     expect(failed).toMatchObject({ name: 'fetch_page' })
+  })
+
+  it('offers fetch_page for a link written without https://, on any page of that site', async () => {
+    const ran: unknown[] = []
+    engine = new Engine(store, bus, () => Promise.resolve(null), newEngineState(), undefined, undefined, async (name, args) => {
+      ran.push([name, args])
+      return { output: 'resume text', plugin: 'mcp/deep-research' }
+    })
+    const call = `<tool_call>\n<function=fetch_page>\n<parameter=url>https://amiekuttruff.com/resume</parameter>\n</function>\n</tool_call>`
+    const { f, bodies } = rounds([
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: call }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: 'Read it.' }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+    ])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'can you review my resume at www.amiekuttruff.com and give me specific advice?')
+    expect((bodies[0]!.integrations as { allowed_tools?: string[] }[])[0]!.allowed_tools).toContain('fetch_page')
+    expect(ran).toEqual([['fetch_page', { url: 'https://amiekuttruff.com/resume' }]])
+  })
+
+  it('tells the model when LM Studio could not parse its tool call, and lets it carry on', async () => {
+    const { f, bodies } = rounds([
+      [evt({ type: 'message.start' }), evt({ type: 'tool_call.start', tool: 'mcp/deep-research' }), evt({ type: 'tool_call.name', tool_name: 'research' }),
+        evt({ type: 'error', error: { message: 'Failed to parse tool call: Expected ""arguments"", but got ""query": "a" at index 36.' } })],
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: 'Here is my answer.' }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(10, 5) })],
+    ])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'research something')
+    expect(bodies).toHaveLength(2)
+    expect(String(bodies[1]!.input)).toContain(`[research was not run: LM Studio couldn't read the call (Failed to parse tool call`)
+    expect(String(bodies[1]!.input)).toContain('with its parameters inside "arguments"')
+    const tool = messages().find((m) => m.role === 'tool')!
+    expect(tool).toMatchObject({ name: 'research', failed: true })
+    expect(messages().some((m) => m.role === 'error')).toBe(false)
+    expect(messages().at(-1)).toMatchObject({ role: 'assistant', text: 'Here is my answer.', streaming: false })
   })
 
   it('runs a call LM Studio let through, shows it as a tool call, and has the model carry on', async () => {

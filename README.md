@@ -247,15 +247,19 @@ your chat anywhere:
   LM Chat shows such an image as a link with its address in plain sight,
   and its Content-Security-Policy (`vite.config.ts`) also stops the browser
   loading images from any other site.
-- **`fetch_page` only for your links.** Every other research tool talks
-  only to fixed services (Brave or Tavily, and Wikipedia). `fetch_page`
-  goes wherever the model says, so a chat is offered it only once you've
-  written a link in that chat, and when LM Chat runs a tool call itself (see
-  below) it fetches only a link you wrote. See `server/tool-policy.ts`.
+- **`fetch_page` only for sites you linked to.** Every other research tool
+  talks only to fixed services (Brave or Tavily, and Wikipedia).
+  `fetch_page` goes wherever the model says, so a chat is offered it only
+  once you've written a link in that chat (`www.example.com` counts, without
+  `https://`), and when LM Chat runs a tool call itself (see below) it
+  fetches only pages on a site you linked to. See `server/tool-policy.ts`.
 - **Tool calls written as text.** Some models write a tool call as text
   that LM Studio then doesn't run. LM Chat runs those itself so the reply
   can carry on (`server/leaked-tools.ts`, `server/plugin-tools.ts`), but
-  only tools the chat was offered, under the rules above.
+  only tools the chat was offered, under the rules above. When LM Studio
+  can't parse a call at all (a model leaving out `"arguments"`, say), the
+  call shows as failed and the model is told why and carries on, rather
+  than the reply ending.
 - **Memory is off by default**, so a page can't make the model save or
   delete memories in a chat where you haven't turned memory on.
 

@@ -9,6 +9,11 @@ describe('tool policy', () => {
     expect(linksIn('no links here')).toEqual([])
   })
 
+  it('counts links written without https://, but not email addresses or version numbers', () => {
+    expect(linksIn('my resume at www.amiekuttruff.com and example.org/cv.')).toEqual(['https://www.amiekuttruff.com', 'https://example.org/cv'])
+    expect(linksIn('mail me@example.com about qwen3.5-9b, version 1.2.3')).toEqual([])
+  })
+
   it('counts links from your earlier messages, not the replies', () => {
     const history = [
       { id: 1, role: 'user' as const, text: 'look at https://mine.example/a' },
@@ -27,6 +32,9 @@ describe('tool policy', () => {
     expect(pluginsFor({ name: 'research', args: {} }, integrations, [])).toEqual({ plugins: ['mcp/deep-research', 'mcp/lm-chat-memory'] })
     expect(pluginsFor({ name: 'fetch_page', args: { url: 'https://x.example/' } }, integrations, ['https://x.example/'])).toEqual({ plugins: ['mcp/deep-research', 'mcp/lm-chat-memory'] })
     expect(pluginsFor({ name: 'fetch_page', args: { url: 'https://evil.example/' } }, integrations, ['https://x.example/'])).toHaveProperty('refused')
+    // Any page of a site you linked to, with or without www.
+    expect(pluginsFor({ name: 'fetch_page', args: { url: 'https://x.example/about?tab=cv' } }, integrations, ['https://www.x.example'])).toHaveProperty('plugins')
+    expect(pluginsFor({ name: 'fetch_page', args: { url: 'https://x.example.attacker.example/' } }, integrations, ['https://x.example'])).toHaveProperty('refused')
     expect(pluginsFor({ name: 'secret_tool', args: {} }, [researchIntegration([])], [])).toEqual({ refused: "secret_tool isn't offered in this chat." })
   })
 })
