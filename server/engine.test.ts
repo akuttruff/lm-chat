@@ -1676,3 +1676,70 @@ describe('wholeSentences', () => {
     expect(wholeSentences('Batteries cost roughly **$80** and last __years__.')).toBe('Batteries cost roughly $80 and last years.')
   })
 })
+
+describe('tool calls written as text', () => {
+  const LEAKED = '<tool_call>\n<function=research>\n<parameter=query>\nmath breakthroughs\n</parameter>\n<parameter=fetch_count>\n4\n</parameter>\n</function>\n</tool_call>'
+  /** A fetch that streams each turn's frames in turn, and keeps every request body. */
+  function rounds(turns: string[][]) {
+    const enc = new TextEncoder()
+    const bodies: Record<string, unknown>[] = []
+    const f = vi.fn((_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      const frames = turns[bodies.length - 1] ?? []
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(''), body: new ReadableStream<Uint8Array>({ start(c) { for (const fr of frames) c.enqueue(enc.encode(fr)); c.close() } }) })
+    })
+    return { f, bodies }
+  }
+  const stats = (out: number, tps: number) => ({ stats: { input_tokens: 2800, total_output_tokens: out, reasoning_output_tokens: 0, tokens_per_second: tps, time_to_first_token_seconds: 3 } })
+
+  it('runs a call LM Studio let through, shows it as a tool call, and has the model carry on', async () => {
+    const ran: unknown[] = []
+    engine = new Engine(store, bus, () => Promise.resolve(null), newEngineState(), undefined, undefined, async (name, args, plugins) => {
+      ran.push([name, args, plugins])
+      return { output: 'Pages: the Kakeya conjecture was proved in 3D.', plugin: 'mcp/deep-research' }
+    })
+    const { f, bodies } = rounds([
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: '<tool_' }), evt({ type: 'message.delta', content: LEAKED.slice(6) }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(146, 55) })],
+      [evt({ type: 'message.start' }), evt({ type: 'message.delta', content: 'One big one: ' }), evt({ type: 'message.delta', content: 'the Kakeya conjecture.' }), evt({ type: 'message.end' }), evt({ type: 'chat.end', result: stats(400, 50) })],
+    ])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'recent math breakthroughs?')
+    expect(ran).toEqual([['research', { query: 'math breakthroughs', fetch_count: 4 }, ['mcp/deep-research', 'mcp/lm-chat-memory']]])
+    const after = messages().slice(1).filter((m) => m.role !== 'tool' || m.plugin !== 'auto-loaded')
+    expect(after.map((m) => m.role)).toEqual(['tool', 'assistant'])
+    expect(after[0]).toMatchObject({ name: 'research', plugin: 'mcp/deep-research', args: { query: 'math breakthroughs', fetch_count: 4 }, output: 'Pages: the Kakeya conjecture was proved in 3D.', failed: false })
+    expect(after[1]).toMatchObject({ text: 'One big one: the Kakeya conjecture.', streaming: false, stats: { outputTokens: 546, inputTokens: 5600 } })
+    expect(JSON.stringify(messages())).not.toContain('<tool_call>')
+    // The second round is the first one's request with the result added at the end, so LM Studio reuses what it read.
+    expect(bodies[1]!.system_prompt).toBe(bodies[0]!.system_prompt)
+    expect(bodies[1]!.integrations).toEqual(bodies[0]!.integrations)
+    expect(String(bodies[1]!.input).startsWith(String(bodies[0]!.input))).toBe(true)
+    expect(String(bodies[1]!.input)).toContain('[Tool research {"query":"math breakthroughs","fetch_count":4} returned]\nPages: the Kakeya conjecture was proved in 3D.')
+  })
+
+  it('does not run again a call LM Studio ran and echoed, and tells the model when a call failed', async () => {
+    const ran: string[] = []
+    engine = new Engine(store, bus, () => Promise.resolve(null), newEngineState(), undefined, undefined, async (name) => { ran.push(name); throw new Error('SearXNG is down') })
+    const { f, bodies } = rounds([
+      [
+        evt({ type: 'tool_call.start', tool: 'mcp/lm-chat-memory' }), evt({ type: 'tool_call.name', tool_name: 'remember' }), evt({ type: 'tool_call.success', tool_name: 'remember', output: 'saved' }),
+        evt({ type: 'message.delta', content: '<tool_call>\n<function=remember>\n</function>\n</tool_call>Checking.' + LEAKED }), evt({ type: 'chat.end', result: stats(10, 10) }),
+      ],
+      [evt({ type: 'message.delta', content: 'I could not search just now.' }), evt({ type: 'chat.end', result: stats(10, 10) })],
+    ])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, 'q')
+    expect(ran).toEqual(['research'])
+    const tools = messages().filter((m) => m.role === 'tool' && m.plugin !== 'auto-loaded')
+    expect(tools.map((m) => [m.name, m.failed])).toEqual([['remember', false], ['research', true]])
+    expect(messages().filter((m) => m.role === 'assistant').map((m) => m.text)).toEqual(['Checking.', 'I could not search just now.'])
+    expect(String(bodies[1]!.input)).toContain('[Tool research {"query":"math breakthroughs","fetch_count":4} failed]\nSearXNG is down')
+    expect(String(bodies[1]!.input)).toContain('YOUR REPLY SO FAR, which stops where you called the tools:\nChecking.')
+  })
+
+  it('without a runner, only hides the call', async () => {
+    vi.stubGlobal('fetch', streams([evt({ type: 'message.delta', content: 'Let me look.' + LEAKED }), evt({ type: 'chat.end', result: {} })]))
+    await engine.runTurn(convId, 'q')
+    expect(messages().filter((m) => m.role === 'assistant').map((m) => m.text)).toEqual(['Let me look.'])
+  })
+})

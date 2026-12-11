@@ -9,10 +9,13 @@ import { Memories } from './memory.ts'
 import { requestFor } from './request.ts'
 import { BackgroundJobs } from './background.ts'
 import { TailPublisher, replyStats, sseEvents } from './stream.ts'
+import { continuationInput, leakedToolCalls, mergeStats, toolResultText, visibleText } from './leaked-tools.ts'
+import type { ToolRunner } from './plugin-tools.ts'
+import { AUTO_LOADED } from './memory.ts'
 import { Transcript, formatToolOutput, toolArgs, type ReplyMeta } from './transcript.ts'
 import { metaOf } from '../src/types.ts'
 export { formatToolOutput, toolArgs }
-import type { ImageUpload, Message, MessageImage, ModelLoadState, ServerConfig } from '../src/types.ts'
+import type { ImageUpload, Message, MessageImage, ModelLoadState, ReplyStats, ServerConfig } from '../src/types.ts'
 
 /**
  * Runs a turn against LM Studio, server-side.
@@ -34,6 +37,9 @@ export function decodeUpload(u: ImageUpload): { name: string; mime: string; byte
   return { name: u.name, mime: u.mime, bytes: Buffer.from(m[2]!, 'base64') }
 }
 
+
+/** How many rounds of tools-as-text a reply may run before the engine stops running them. */
+const MAX_TOOL_ROUNDS = 4
 
 interface TurnState {
   controller: AbortController
@@ -106,6 +112,8 @@ export class Engine {
     private memories: Memories = new Memories(),
     /** Models being loaded since they were picked in Settings; none in tests that don't say. */
     private loads: LoadsInFlight = { inFlight: () => undefined },
+    /** Runs a tool call the model wrote as text and LM Studio did not run; without it such a call is only hidden. */
+    private runTool?: ToolRunner,
   ) {
     this.running = state.running
     // ??= : state kept from before a code change may predate a field.
@@ -345,97 +353,169 @@ export class Engine {
       }
       armWatchdog()
 
-      const res = await lmStudioFetch(config, '/api/v1/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      })
+      // One reply may take several rounds: when the model writes a tool call as text that LM Studio does not run,
+      // it is run here (leaked-tools.ts, plugin-tools.ts) and the model carries on from where it stopped.
+      const plugins = ((body.integrations ?? []) as { id: string }[]).map((i) => i.id)
+      const roundStats: ReplyStats[] = []
+      const results: string[] = []
+      let shown = ''
+      for (let round = 0; ; round++) {
+        completed = false
+        const res = await lmStudioFetch(config, '/api/v1/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(round ? { ...body, input: continuationInput(body.input, results, shown) } : body),
+          signal: controller.signal,
+        })
 
-      if (!res.ok) {
-        fail(await describeHttpError(res), res.status === 401 ? 'auth failed' : `HTTP ${res.status}`)
-        return
-      }
-      if (!res.body) throw new Error('LM Studio returned no stream')
-
-      for await (const evt of sseEvents(res.body, armWatchdog)) {
-        switch (evt.type) {
-          case 'chat.start':
-            if (evt.model_instance_id) instance = evt.model_instance_id
-            break
-          case 'model_load.start':
-            status('loading model...')
-            break
-          case 'model_load.progress':
-            status(`loading model ${Math.round((evt.progress || 0) * 100)}%`)
-            break
-          case 'prompt_processing.start':
-            status('reading prompt...')
-            break
-          case 'prompt_processing.progress':
-            status(`reading prompt ${Math.round((evt.progress || 0) * 100)}%`)
-            break
-          case 'reasoning.start':
-            status('reasoning...')
-            transcript.startReasoning()
-            snapshot()
-            break
-          case 'reasoning.delta':
-            transcript.reasoningDelta(evt.content || '')
-            snapshot()
-            break
-          case 'reasoning.end':
-            transcript.closeReasoning()
-            snapshot()
-            break
-          case 'message.start':
-            status('writing...')
-            transcript.closeReasoning()
-            break
-          case 'message.delta':
-            transcript.messageDelta(evt.content || '')
-            snapshot()
-            break
-          case 'message.end':
-            transcript.endMessage(meta())
-            snapshot()
-            break
-          case 'tool_call.start':
-            transcript.startTool(evt.tool)
-            status('calling a tool...')
-            snapshot()
-            break
-          case 'tool_call.name':
-          case 'tool_call.arguments': {
-            const name = evt.tool_name || evt.tool
-            if (!name) break
-            transcript.nameTool(name, evt.provider_info?.plugin_id, evt.arguments)
-            status(`using ${name}...`)
-            snapshot()
-            break
-          }
-          case 'tool_call.success':
-            transcript.toolResult(evt)
-            snapshot()
-            break
-          case 'tool_call.failure':
-            transcript.toolFailure(evt)
-            snapshot()
-            break
-          case 'error':
-            throw new Error(evt.error?.message || 'LM Studio reported an error')
-          case 'chat.end':
-            completed = true
-            if (evt.result?.response_id) {
-              responseId = evt.result.response_id
-              this.store.patch(conversationId, { responseId }, { touch: false })
-            }
-            transcript.setStats(replyStats(evt.result?.stats, cap))
-            break
-          default:
-            break
+        if (!res.ok) {
+          const why = await describeHttpError(res)
+          if (round) cutShort(`The reply was cut short after a tool call: ${why}`, `HTTP ${res.status}`)
+          else fail(why, res.status === 401 ? 'auth failed' : `HTTP ${res.status}`)
+          return
         }
+        if (!res.body) throw new Error('LM Studio returned no stream')
+
+        // The text of this round, and of the message now streaming, raw; the reader gets it with any tool calls written as text taken out.
+        let roundText = ''
+        let raw = ''
+        let sentLength = 0
+        const show = (done: boolean): void => {
+          const visible = visibleText(raw, done)
+          if (visible.length <= sentLength) return
+          const piece = visible.slice(sentLength)
+          sentLength = visible.length
+          shown += piece
+          transcript.messageDelta(piece)
+        }
+        const toolsBefore = transcript.produced.length
+
+        for await (const evt of sseEvents(res.body, armWatchdog)) {
+          switch (evt.type) {
+            case 'chat.start':
+              if (evt.model_instance_id) instance = evt.model_instance_id
+              break
+            case 'model_load.start':
+              status('loading model...')
+              break
+            case 'model_load.progress':
+              status(`loading model ${Math.round((evt.progress || 0) * 100)}%`)
+              break
+            case 'prompt_processing.start':
+              status('reading prompt...')
+              break
+            case 'prompt_processing.progress':
+              status(`reading prompt ${Math.round((evt.progress || 0) * 100)}%`)
+              break
+            case 'reasoning.start':
+              status('reasoning...')
+              transcript.startReasoning()
+              snapshot()
+              break
+            case 'reasoning.delta':
+              transcript.reasoningDelta(evt.content || '')
+              snapshot()
+              break
+            case 'reasoning.end':
+              transcript.closeReasoning()
+              snapshot()
+              break
+            case 'message.start':
+              status('writing...')
+              transcript.closeReasoning()
+              raw = ''
+              sentLength = 0
+              break
+            case 'message.delta':
+              raw += evt.content || ''
+              roundText += evt.content || ''
+              show(false)
+              snapshot()
+              break
+            case 'message.end':
+              show(true)
+              raw = ''
+              sentLength = 0
+              transcript.endMessage(meta())
+              snapshot()
+              break
+            case 'tool_call.start':
+              transcript.startTool(evt.tool)
+              status('calling a tool...')
+              snapshot()
+              break
+            case 'tool_call.name':
+            case 'tool_call.arguments': {
+              const name = evt.tool_name || evt.tool
+              if (!name) break
+              transcript.nameTool(name, evt.provider_info?.plugin_id, evt.arguments)
+              status(`using ${name}...`)
+              snapshot()
+              break
+            }
+            case 'tool_call.success':
+              transcript.toolResult(evt)
+              snapshot()
+              break
+            case 'tool_call.failure':
+              transcript.toolFailure(evt)
+              snapshot()
+              break
+            case 'error':
+              throw new Error(evt.error?.message || 'LM Studio reported an error')
+            case 'chat.end': {
+              completed = true
+              if (evt.result?.response_id) {
+                responseId = evt.result.response_id
+                this.store.patch(conversationId, { responseId }, { touch: false })
+              }
+              const s = replyStats(evt.result?.stats, cap)
+              if (s) roundStats.push(s)
+              break
+            }
+            default:
+              break
+          }
+        }
+        if (!completed) break
+        show(true)
+
+        // Calls LM Studio ran show as tool messages, and may be echoed as text too: those are not run again.
+        const ran = transcript.produced.slice(toolsBefore).filter((m) => m.role === 'tool' && m.plugin !== AUTO_LOADED).map((m) => m.name ?? '')
+        const unrun = leakedToolCalls(roundText).filter((c) => {
+          const i = ran.indexOf(c.name)
+          if (i < 0) return true
+          ran.splice(i, 1)
+          return false
+        })
+        if (!unrun.length || !this.runTool || !plugins.length || round + 1 >= MAX_TOOL_ROUNDS) {
+          if (unrun.length) console.log(`[engine] ${unrun.length} tool call(s) written as text left unrun (${unrun.map((c) => c.name).join(', ')})`)
+          break
+        }
+        transcript.endMessage(meta())
+        // A tool may run for minutes (research fetches pages): the stall watchdog waits for the model, not for it.
+        clearTimeout(watchdog)
+        for (const call of unrun) {
+          transcript.startTool(undefined)
+          transcript.nameTool(call.name, undefined, call.args)
+          status(`using ${call.name}...`)
+          snapshot()
+          try {
+            const { output, plugin } = await this.runTool(call.name, call.args, plugins)
+            transcript.nameTool(call.name, plugin, call.args)
+            transcript.toolResult({ type: 'tool_call.success', tool_name: call.name, output })
+            results.push(toolResultText(call, true, output))
+          } catch (err) {
+            transcript.toolFailure({ type: 'tool_call.failure', tool_name: call.name, reason: (err as Error).message })
+            results.push(toolResultText(call, false, (err as Error).message))
+          }
+          snapshot()
+          if (controller.signal.aborted) throw new DOMException('stopped', 'AbortError')
+        }
+        status('thinking...')
+        armWatchdog()
       }
+      transcript.setStats(mergeStats(roundStats))
 
       if (completed) {
         finalize()

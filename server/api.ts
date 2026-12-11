@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { Bus } from './bus.ts'
 import { Engine, newEngineState } from './engine.ts'
+import { PluginTools } from './plugin-tools.ts'
 import type { EngineState } from './engine.ts'
 import { MIME_BY_EXT, Store } from './store.ts'
 import type { FolderPatch } from './store.ts'
@@ -203,6 +204,8 @@ export interface ApiState {
   tracks: Tracks
   /** Recently deleted chats, whole, so Undo can restore one the client only held in outline. */
   deleted: Map<string, { conv: Conversation; at: number }>
+  /** LM Studio's MCP plugins as this server runs them, for tool calls LM Studio let through as text. Optional: older kept state lacks it. */
+  tools?: PluginTools
   /**
    * The chat model's load, started when it's picked. Kept here so a turn
    * sent after a dev-server reload still waits on a load begun before it.
@@ -230,7 +233,9 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
   const { store, bus, tracks, deleted } = state
   const memories = new Memories(options.memoryDb)
   const models = state.models ??= newModelLoader(bus)
-  const engine = new Engine(store, bus, undefined, state.engine, memories, models)
+  // Kept in the state, like the engine's: a dev-server reload keeps the plugin processes rather than starting more.
+  const tools = state.tools ??= new PluginTools()
+  const engine = new Engine(store, bus, undefined, state.engine, memories, models, tools.run)
   // Which models LM Studio holds in memory, for ejecting and loading them from Settings.
   const memory = new ModelMemory(() => {
     const c = store.getConfig()
