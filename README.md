@@ -5,8 +5,10 @@ your computer and chat with it from your phone over Tailscale. Every chat
 can research the web and remember what it learns about you, through two
 MCP servers run by LM Studio.
 
-Everything stays on your network: no cloud service, no account, no
-third-party API.
+Your chats, memories and model stay on your network: no cloud service,
+no account. Web research is the one exception: its searches go to Brave
+or Tavily under your own API key, and the pages it reads come from the
+public web.
 
 ## What it looks like
 
@@ -90,7 +92,7 @@ among them.
 | For | You need |
 |---|---|
 | Chatting | Node 24 or newer, and a model server with a chat model (below) |
-| Web research | A `deep-research` MCP server registered with the model server, and its authentication on |
+| Web research | The [minimal-mcp-deep-research](https://github.com/akuttruff/minimal-mcp-deep-research) server registered with the model server as `deep-research`, with a [Brave Search API](https://brave.com/search/api/) or [Tavily](https://tavily.com) key in its `env`, and the model server's authentication on |
 | Memories | The [lm-memory-mcp](https://github.com/akuttruff/lm-memory-mcp) server registered the same way, as `lm-chat-memory`; the model uses it to remember and forget |
 | Reading replies aloud | A local speech server (below) |
 | Opening it on your phone | [Tailscale](https://tailscale.com) on both devices, with Tailscale Serve in front of LM Chat (see *Development*) |
@@ -122,7 +124,10 @@ as LM Chat or on one it can reach.
    `lm-chat-memory`, with the model server. In LM Studio that is
    `~/.lmstudio/mcp.json` plus **Allow calling servers from mcp.json** in
    the Developer settings. Other servers in that file are not offered to
-   LM Chat's chats.
+   LM Chat's chats. `deep-research` needs `BRAVE_SEARCH_API_KEY` or
+   `TAVILY_API_KEY` in its `env`; without one, its searches report that no
+   search source is set up (Wikipedia and reading pages still work). Its
+   README has the full entry.
 5. Set how many requests the model serves at once (in LM Studio, the
    model's **Parallel** setting) and match it in LM Chat's Settings.
 
@@ -254,9 +259,19 @@ your chat anywhere:
 - **Memory is off by default**, so a page can't make the model save or
   delete memories in a chat where you haven't turned memory on.
 
-The deep-research server adds its own protections (it reads pages only
-where `robots.txt` allows, refuses local network addresses, and labels page
-text as data); see its README.
+A search query is a way out too: an injected page could ask the model to
+put the conversation into one. The deep-research server limits that and
+adds its own protections; see its README:
+
+- Search queries are capped at 200 characters, and `fetch_page` refuses a
+  URL whose query string is over 256, so a tool call can't carry much of a
+  chat.
+- It reads pages only where `robots.txt` allows, and refuses local and
+  private network addresses, connecting only to the address it checked
+  (so DNS rebinding can't redirect it).
+- It drops hidden elements and invisible characters before the model sees
+  a page, caps how much of a page it downloads, and labels page text as
+  data, not instructions.
 
 ## Limitations
 
