@@ -1,5 +1,5 @@
 import { Suspense, lazy, memo, useState } from 'react'
-import { FileText, Maximize2 } from 'lucide-react'
+import { FileText, Maximize2, PenLine } from 'lucide-react'
 import type { MessageFile, MessageImage, MessageRole, ReplyStats } from '../types.ts'
 import { charCount } from '../lib/textFiles'
 import SpeakButton, { SpeechPlayer } from './SpeakButton'
@@ -18,6 +18,8 @@ interface MessageBubbleProps {
   images?: MessageImage[]
   /** User messages: the text files sent with it. */
   files?: MessageFile[]
+  /** User messages with photos, in a chat with writing on: save them as pages of the writing archive. */
+  onSaveToWriting?: (messageId: string) => Promise<void>
   model?: string
   /** The specific LM Studio instance that answered, preferred over `model`. */
   instance?: string
@@ -44,11 +46,12 @@ function statsLine(s: ReplyStats): string {
 }
 
 function MessageBubble({
-  id, role, text, images, files, model, instance, elapsed, streaming, stats, title,
+  id, role, text, images, files, onSaveToWriting, model, instance, elapsed, streaming, stats, title,
 }: MessageBubbleProps) {
   const isError = role === 'error'
   const wrapClass = `msg ${isError ? 'error' : role}`
   const [reading, setReading] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   return (
     <div className={wrapClass}>
@@ -61,6 +64,17 @@ function MessageBubble({
             </a>
           ))}
         </div>
+      )}
+      {images && images.length > 0 && onSaveToWriting && id && (
+        <button
+          type="button"
+          className="save-writing"
+          disabled={saving}
+          onClick={() => { setSaving(true); void onSaveToWriting(id).finally(() => setSaving(false)) }}
+        >
+          <PenLine size={13} aria-hidden="true" />
+          {saving ? 'Saving…' : `Save ${images.length === 1 ? 'page' : `${images.length} pages`} to writing`}
+        </button>
       )}
       {files && files.length > 0 && (
         // Folded to a name and size, as they were attached; open one to read it.

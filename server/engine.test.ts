@@ -186,6 +186,20 @@ describe('request body', () => {
     ])
   })
 
+  it('offers the writing archive only in a chat with its pen button on', async () => {
+    const ids = async (): Promise<string[]> => {
+      const f = streams([evt({ type: 'chat.end', result: {} })])
+      vi.stubGlobal('fetch', f)
+      await engine.runTurn(convId, 'hi')
+      return (bodyOf(f).integrations as { id: string }[]).map((i) => i.id)
+    }
+    expect(await ids()).not.toContain('mcp/writing')
+    store.patch(convId, { writing: true })
+    expect(await ids()).toEqual(['mcp/deep-research', 'mcp/writing'])
+    store.patch(convId, { writing: 'yes' as unknown as boolean })
+    expect(await ids()).not.toContain('mcp/writing')
+  })
+
   it('offers fetch_page only once you have written a link in the chat', async () => {
     const f = streams([evt({ type: 'chat.end', result: {} })])
     vi.stubGlobal('fetch', f)

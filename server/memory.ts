@@ -18,6 +18,8 @@ import type { Memory } from '../src/types.ts'
  * two files: what the model saves in one never shows up in the other.
  */
 export const MEMORY_PLUGIN = 'mcp/lm-chat-memory'
+/** The writing archive (~/Code/writing-mcp), offered in a chat with its pen button on. */
+export const WRITING_PLUGIN = 'mcp/writing'
 /** Web research, the other tool every chat gets: deep-research in LM Studio's mcp.json. */
 export const RESEARCH_PLUGIN = 'mcp/deep-research'
 /**

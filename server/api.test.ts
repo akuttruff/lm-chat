@@ -29,7 +29,7 @@ beforeEach(async () => {
   // never reach the LM Studio on this machine. Tests that want an answer stub their own.
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('no LM Studio in tests'))))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-chat-api-'))
-  api = createApi({ dir, memoryDb: path.join(dir, 'memory.sqlite'), trackEncoder: null })
+  api = createApi({ dir, memoryDb: path.join(dir, 'memory.sqlite'), writingDb: path.join(dir, 'writing', 'writing.sqlite'), trackEncoder: null })
   server = http.createServer((req, res) => {
     api.middleware(req, res, () => { res.statusCode = 404; res.end('not api') })
   })
@@ -694,6 +694,24 @@ describe('turns', () => {
     // Escaped as JSON, a quote is two bytes: the body limit must allow for it.
     const files = [{ name: 'a.txt', text: '"'.repeat(200_000) }, { name: 'b.txt', text: '"'.repeat(200_000) }]
     expect((await send(`/api/chats/${id}/turns`, 'POST', { text: 'x', files })).status).toBe(202)
+  })
+
+  it('saves a message\'s photos to the writing archive, once, and sets the chat\'s pen button', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => { /* the transcription never finishes here */ })))
+    const id = api.store.getConversations().activeId!
+    const patched = await (await send(`/api/chats/${id}`, 'PATCH', { writing: true })).json() as { writing: boolean }
+    expect(patched.writing).toBe(true)
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7])
+    const img = api.store.saveImage(id, { name: 'page.png', mime: 'image/png', bytes })
+    api.store.setMessages(id, [{ id: 'u1', role: 'user', text: '', images: [img] }, { id: 'u2', role: 'user', text: 'no photo' }])
+    const save = async (messageId: string) => send('/api/writing/pages', 'POST', { chatId: id, messageId })
+    const first = await (await save('u1')).json() as { pages: { id: number; added: boolean }[] }
+    expect(first.pages).toEqual([expect.objectContaining({ id: 1, added: true })])
+    const again = await (await save('u1')).json() as { pages: { id: number; added: boolean }[] }
+    expect(again.pages).toEqual([expect.objectContaining({ id: 1, added: false })])
+    const none = await save('u2')
+    expect(none.status).toBe(400)
+    expect((await none.json() as { error: string }).error).toMatch(/no photos/)
   })
 
   it('reports what a restart would cut off', async () => {

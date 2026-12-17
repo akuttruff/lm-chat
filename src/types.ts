@@ -103,6 +103,8 @@ export interface Conversation {
    * is just skipped, so this never needs cleaning up by hand.
    */
   memorySelection?: string[] | null
+  /** Per-chat switch for the writing archive's tools (the pen button); null means off. */
+  writing?: boolean | null
   /** Starred chats sort to the top of the list. */
   starred?: boolean
   /** Which folder this chat is filed under; null/undefined means none. */
@@ -228,6 +230,11 @@ export interface ServerConfig {
   speechVoice: string
   /** How fast it reads, 1 being normal. */
   speechSpeed: string
+  /**
+   * The vision model that transcribes pages saved to the writing archive.
+   * Blank uses the chat model.
+   */
+  transcriptionModel: string
 }
 
 /** One chat the drawer's search found, and where in it (see Store.search). */

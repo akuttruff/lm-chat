@@ -1,6 +1,6 @@
 import type { Store } from './store.ts'
 import { fitReasoning, manifestCapability, type ReasoningCapability } from './capabilities.ts'
-import { MEMORY_PLUGIN, type Memories } from './memory.ts'
+import { MEMORY_PLUGIN, WRITING_PLUGIN, type Memories } from './memory.ts'
 import { type Integration, researchIntegration, yourLinks } from './tool-policy.ts'
 import { buildHistoryPrompt, historyLimit } from './history.ts'
 import type { Conversation, Folder, Message, MessageFile, MessageImage, ServerConfig } from '../src/types.ts'
@@ -135,6 +135,8 @@ export async function requestFor(
   const memoryOn = conv.memory ?? false
   const integrations: Integration[] = [researchIntegration(yourLinks(text, history))]
   if (memoryOn) integrations.push({ type: 'plugin', id: MEMORY_PLUGIN })
+  // The writing archive's tools, in a chat that has its pen button on.
+  if (conv.writing) integrations.push({ type: 'plugin', id: WRITING_PLUGIN })
   body.integrations = integrations
   // Every turn carries its own context, so no turn depends on the last one
   // having succeeded.

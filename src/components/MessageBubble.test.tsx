@@ -14,6 +14,20 @@ describe('MessageBubble', () => {
     expect(screen.getByText('what is this')).toBeInTheDocument()
   })
 
+  it('offers to save its photos to the writing archive only when asked to, and says so while saving', async () => {
+    const images = [{ id: 'img1', name: 'a.png', mime: 'image/png', bytes: 10 }, { id: 'img2', name: 'b.png', mime: 'image/png', bytes: 10 }]
+    const { rerender } = render(<MessageBubble id="u1" role="user" text="" images={images} />)
+    expect(screen.queryByRole('button', { name: /to writing/ })).not.toBeInTheDocument()
+    let finish = (): void => {}
+    const onSave = vi.fn(() => new Promise<void>((r) => { finish = r }))
+    rerender(<MessageBubble id="u1" role="user" text="" images={images} onSaveToWriting={onSave} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 pages to writing' }))
+    expect(onSave).toHaveBeenCalledWith('u1')
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    finish()
+    expect(await screen.findByRole('button', { name: 'Save 2 pages to writing' })).toBeEnabled()
+  })
+
   it('renders assistant markdown as real elements', async () => {
     render(<MessageBubble role="assistant" text={'**bold** and `code`'} model="m" elapsed="1" />)
     expect((await screen.findByText('bold')).tagName).toBe('STRONG')

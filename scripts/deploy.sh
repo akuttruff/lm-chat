@@ -30,6 +30,9 @@ if [ "${FORCE:-}" != 1 ]; then
   fi
 fi
 
+# The writing archive's package (~/Code/writing-mcp), which the server
+# imports from its dist/: built first, so a change there ships too.
+(cd ../../writing-mcp && npm run build)
 npm run build
 launchctl kickstart -k "gui/$(id -u)/com.amie.lm-chat"
 for _ in 1 2 3 4 5 6 7 8 9 10; do

@@ -3,6 +3,7 @@ import type {
   Conversation, ConversationMeta, ConversationStore, DeletedFolder, Folder, FolderUpdate, ImageUpload, Message, MessageFile, ModelLoadState, PublicConfig, Status,
   SearchHit,
 } from '../types.ts'
+import type { SavedPage } from '../lib/writing.ts'
 import { chime } from '../lib/chime.ts'
 import type { ChimeTone } from '../lib/chime.ts'
 import { reachFetch } from '../lib/reach.ts'
@@ -54,6 +55,9 @@ export interface ServerState {
   setReasoning: (value: string | null) => Promise<void>
   /** This chat's memory switch; null goes back to the Settings default. */
   setMemory: (value: boolean | null) => Promise<void>
+  setWriting: (value: boolean) => Promise<void>
+  /** Save one of the open chat's messages' photos to the writing archive; throws with the server's reason. */
+  saveToWriting: (messageId: string) => Promise<SavedPage[]>
   /** Which saved memories a chat injects; null goes back to automatic. */
   setMemorySelection: (id: string, value: string[] | null) => Promise<void>
   setStarred: (id: string, value: boolean) => Promise<void>
@@ -456,6 +460,18 @@ export default function useServerState(): ServerState {
     if (id) await patchChat(id, { memory: value })
   }, [])
 
+  const setWriting = useCallback(async (value: boolean) => {
+    const id = activeIdRef.current
+    if (id) await patchChat(id, { writing: value })
+  }, [])
+
+  const saveToWriting = useCallback(async (messageId: string): Promise<SavedPage[]> => {
+    const res = await post('/api/writing/pages', { chatId: activeIdRef.current, messageId })
+    const body = await res.json() as { pages?: SavedPage[]; error?: string }
+    if (!res.ok || !body.pages) throw new Error(body.error || 'Saving the pages failed.')
+    return body.pages
+  }, [])
+
   const setMemorySelection = useCallback(async (id: string, value: string[] | null) => {
     await patchChat(id, { memorySelection: value })
   }, [])
@@ -519,6 +535,8 @@ export default function useServerState(): ServerState {
     renameChat,
     setReasoning,
     setMemory,
+    setWriting,
+    saveToWriting,
     setMemorySelection,
     setStarred,
     setFolder,

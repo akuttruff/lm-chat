@@ -247,6 +247,15 @@ html, body, #root {
   object-fit: cover;
 }
 
+/* Save a message's photos to the writing archive: a small button under them, on the bubble's side. */
+.save-writing {
+  display: flex; align-items: center; gap: 5px; align-self: flex-end;
+  margin: 0 0 6px auto; padding: 3px 10px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; color: var(--paper-dim); font-size: 12.5px; cursor: pointer;
+}
+.save-writing:disabled { opacity: 0.6; cursor: default; }
+
 /* Text files sent with a message: a folded name and size above its words; open one to read it. */
 .bubble-files { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-bottom: 4px; max-width: 100%; }
 .bubble-file {
@@ -1197,6 +1206,8 @@ html, body, #root {
  */
 .memory-chip { padding: 0 11px; color: var(--paper-dim); border-color: var(--line); }
 .memory-chip.on { color: var(--paper); background: var(--moss-dim); border-color: var(--moss); }
+.writing-chip { padding: 0 11px; color: var(--paper-dim); border-color: var(--line); }
+.writing-chip.on { color: var(--paper); background: var(--moss-dim); border-color: var(--moss); }
 
 /* A different (cautionary) hue from the memory chip's on state, so the two
    never read as the same kind of toggle at a glance. */

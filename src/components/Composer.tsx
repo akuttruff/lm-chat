@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { ArrowUp, Brain, Copy, Download, Ellipsis, FileText, Folder, Gauge, Ghost, ListChecks, PanelBottomClose, Paperclip, Square, Trash2, X } from 'lucide-react'
+import { ArrowUp, Brain, Copy, Download, Ellipsis, FileText, Folder, Gauge, Ghost, ListChecks, PanelBottomClose, Paperclip, PenLine, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ACCEPTED, prepareImage } from '../lib/images'
 import { MAX_FILES_PER_MESSAGE, MAX_FILES_TOTAL_CHARS, TEXT_ACCEPT, carriesFiles, charCount, filesIn, readTextFile } from '../lib/textFiles'
@@ -18,6 +18,9 @@ interface ComposerProps {
   /** Whether this chat uses memory; the chip toggles it. */
   memoryOn?: boolean
   onToggleMemory?: () => void
+  /** Whether this chat has the writing archive's tools; the pen chip toggles them. */
+  writingOn?: boolean
+  onToggleWriting?: () => void
   /** Pick which saved memories this chat uses, instead of the automatic set. Shown only while memory is on. */
   onPickMemories?: () => void
   /** This chat's folder, or "Folder" when it isn't in one. */
@@ -38,7 +41,7 @@ const isImage = (type: string): boolean => ACCEPTED.includes(type)
 
 export default function Composer({
   onSend, disabled, busy, onStop, reasoningLabel, onOpenReasoning, temporaryOn = false, onToggleTemporary,
-  memoryOn = false, onToggleMemory, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
+  memoryOn = false, onToggleMemory, writingOn = false, onToggleWriting, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
 }: ComposerProps) {
   // The overflow menu at the end of the chip row: the actions you reach for
   // now and then (memories, temporary, export) live there, so the row stays
@@ -229,6 +232,19 @@ export default function Composer({
           {/* Filled when on, outline when off -- a second cue alongside color,
               so on/off doesn't come down to spotting a shade of green. */}
           <Brain size={14} aria-hidden="true" fill={memoryOn ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {onToggleWriting && (
+        <button
+          type="button"
+          className={`reasoning-chip writing-chip${writingOn ? ' on' : ''}`}
+          onClick={onToggleWriting}
+          aria-pressed={writingOn}
+          aria-label={writingOn ? 'Writing archive on for this chat' : 'Writing archive off for this chat'}
+          title={writingOn ? 'Writing archive on -- tap to turn off for this chat' : 'Writing archive off -- tap to turn on, to save and work with typed pages'}
+        >
+          {/* Filled when on, like the brain: on/off isn't left to color alone. */}
+          <PenLine size={14} aria-hidden="true" fill={writingOn ? 'currentColor' : 'none'} />
         </button>
       )}
       {onDeleteChat && (

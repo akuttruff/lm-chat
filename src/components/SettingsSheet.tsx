@@ -101,6 +101,7 @@ export default function SettingsSheet({
   const [historyChars, setHistoryChars] = useState('24000');
   const [parallel, setParallel] = useState('4');
   const [backgroundModel, setBackgroundModel] = useState('');
+  const [transcriptionModel, setTranscriptionModel] = useState('');
   const [maxOutputTokens, setMaxOutputTokens] = useState('');
   const [autoTitle, setAutoTitle] = useState<'on' | 'off'>('on');
   const [speechVoice, setSpeechVoice] = useState(DEFAULT_VOICE);
@@ -127,6 +128,7 @@ export default function SettingsSheet({
     setHistoryChars(config.historyChars);
     setParallel(config.parallel ?? '4');
     setBackgroundModel(config.backgroundModel ?? '');
+    setTranscriptionModel(config.transcriptionModel ?? '');
     setMaxOutputTokens(config.maxOutputTokens ?? '');
     setAutoTitle(config.autoTitle === 'off' ? 'off' : 'on');
     setSpeechVoice(config.speechVoice || DEFAULT_VOICE);
@@ -219,6 +221,7 @@ export default function SettingsSheet({
       historyChars: historyChars.trim(),
       parallel: parallel.trim(),
       backgroundModel: backgroundModel.trim(),
+      transcriptionModel: transcriptionModel.trim(),
       maxOutputTokens: maxOutputTokens.trim(),
       autoTitle,
       speechVoice,
@@ -546,6 +549,19 @@ export default function SettingsSheet({
               fast model here (a mixture-of-experts build, say) does that in
               seconds and leaves the chat model to the chats. It must already be
               loaded in LM Studio, or it is loaded on first use.
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="cfg-transcription-model">Transcription model</label>
+            <select id="cfg-transcription-model" value={transcriptionModel} onChange={(e) => setTranscriptionModel(e.target.value)}>
+              <option value="">Same as the chat model</option>
+              {transcriptionModel && !models.includes(transcriptionModel) && <option value={transcriptionModel}>{transcriptionModel}</option>}
+              {models.filter((m) => m !== model).map((m) => <option key={m} value={m}>{modelLabel(m)}</option>)}
+            </select>
+            <div className="hint">
+              Reads the photos of typed pages you save to the writing archive,
+              in the background. It must be a vision model.
             </div>
           </div>
 

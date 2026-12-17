@@ -26,6 +26,8 @@ interface ChatThreadProps {
    * on from there in a new chat; this one keeps the original and its reply.
    */
   onEdit?: (messageId: string, text: string) => Promise<void> | void
+  /** Save a message's photos as pages of the writing archive. Absent unless the chat's pen button is on. */
+  onSaveToWriting?: (messageId: string) => Promise<void>
   /** Scroll to this message and mark it for a moment: a search hit being opened. */
   focusMessageId?: string | null
   /** The chat's name, for a reply's reading view. */
@@ -139,7 +141,7 @@ function sameMessage(a: Message, b: Message): boolean {
     && a.stats?.outputTokens === b.stats?.outputTokens
 }
 
-const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriving }: { message: Message; onRetry?: () => void; edit?: EditControls; title?: string; arriving?: boolean }) {
+const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriving, onSaveToWriting }: { message: Message; onRetry?: () => void; edit?: EditControls; title?: string; arriving?: boolean; onSaveToWriting?: (messageId: string) => Promise<void> }) {
   return (
     <div
       className={`msg-row ${message.role}${arriving ? ' arriving' : ''}`}
@@ -185,6 +187,7 @@ const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriv
           streaming={message.streaming}
           stats={message.stats}
           title={title}
+          onSaveToWriting={onSaveToWriting}
         />
         </>
       )}
@@ -199,7 +202,7 @@ const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriv
 /** How long a scroll must sit still before the reading position is saved. */
 const SAVE_SCROLL_DELAY_MS = 400
 
-export default function ChatThread({ messages: allMessages, summary, conversationId = 'default', onRetry, onEdit, focusMessageId, title, onScrollDirection, foldThrough, recap }: ChatThreadProps) {
+export default function ChatThread({ messages: allMessages, summary, conversationId = 'default', onRetry, onEdit, focusMessageId, title, onScrollDirection, foldThrough, recap, onSaveToWriting }: ChatThreadProps) {
   // The fold: everything the summary covers is out of view until asked for.
   const [unfolded, setUnfolded] = useState(false)
   const foldIndex = foldThrough != null ? allMessages.findIndex((m) => m.id === foldThrough) : -1
@@ -413,7 +416,7 @@ export default function ChatThread({ messages: allMessages, summary, conversatio
           </button>
         )}
         {visible.flatMap((msg) => {
-            const row = <ThreadRow key={msg.id} message={msg} onRetry={msg.id === lastUserId ? onRetry : undefined} edit={editFor(msg)} title={title} arriving={!opened.has(msg.id)} />
+            const row = <ThreadRow key={msg.id} message={msg} onRetry={msg.id === lastUserId ? onRetry : undefined} edit={editFor(msg)} title={title} arriving={!opened.has(msg.id)} onSaveToWriting={msg.role === 'user' && msg.images?.length ? onSaveToWriting : undefined} />
             if (!summary?.text || msg.id !== summary.through) return [row]
             return [row, (
               <div key="summary" className="msg-row summary arriving">

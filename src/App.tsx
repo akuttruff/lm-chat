@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Toaster, toast } from 'sonner';
 import { PanelBottomOpen } from 'lucide-react';
 import Header from './components/Header';
@@ -13,6 +13,7 @@ import ReasoningPicker, { labelFor } from './components/ReasoningPicker';
 import Unreachable from './components/Unreachable';
 import useServerState from './hooks/useServerState';
 import { chatMarkdown, downloadText, exportFileName } from './lib/export';
+import { savedMessage } from './lib/writing';
 import useModelConfig from './hooks/useModelConfig';
 import useReplyStyle from './hooks/useReplyStyle';
 import useWakeLock from './hooks/useWakeLock';
@@ -26,7 +27,7 @@ export default function App() {
   const server = useServerState();
   const {
     conversations, activeId, active, loadingActive, config, status, startedAt, busy, working,
-    send, stop, retry, compact, branch, search, newChat, openChat, deleteChat, deleteChats, restoreChat, renameChat, setReasoning, setMemory,
+    send, stop, retry, compact, branch, search, newChat, openChat, deleteChat, deleteChats, restoreChat, renameChat, setReasoning, setMemory, setWriting, saveToWriting,
     setMemorySelection, setStarred, setFolder, setTemporary, folders, createFolder, updateFolder, deleteFolder, restoreFolder,
     saveConfig, modelLoad, loadModel,
   } = server;
@@ -129,6 +130,15 @@ export default function App() {
   const activeFolder = active ? folders.find((f) => f.id === active.folderId) : undefined;
   // Memory is off unless this chat turned it on with the brain button.
   const memoryOn = active?.memory ?? false;
+  // The writing archive's tools, and saving photos to it, only where the pen button is on.
+  const writingOn = active?.writing === true;
+  const onSaveToWriting = useCallback(async (messageId: string): Promise<void> => {
+    try {
+      toast.success(savedMessage(await saveToWriting(messageId)));
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  }, [saveToWriting]);
   const temporaryOn = active?.temporary === true;
 
   // Nothing to talk to yet: get the server configured first.
@@ -214,6 +224,7 @@ export default function App() {
             // Folded by /compact, on the server: the summary stands in for what it covers.
             foldThrough={active?.folded && active.summary ? active.summary.through : null}
             recap={active?.folded ? active.recap ?? null : null}
+            onSaveToWriting={writingOn ? onSaveToWriting : undefined}
           />
         )}
       {!composer && (
@@ -234,6 +245,8 @@ export default function App() {
         onOpenFolderPicker={active ? () => setFolderPickerFor(active.id) : undefined}
         memoryOn={memoryOn}
         onToggleMemory={active ? () => void setMemory(!memoryOn) : undefined}
+        writingOn={writingOn}
+        onToggleWriting={active ? () => void setWriting(!writingOn) : undefined}
         onPickMemories={active ? () => setMemoriesOpen('select') : undefined}
         onCopyChat={active ? () => {
           navigator.clipboard.writeText(chatMarkdown(active)).then(

@@ -32,6 +32,7 @@ const DEFAULT_CONFIG: ServerConfig = {
   autoTitle: 'on',
   speechVoice: DEFAULT_VOICE,
   speechSpeed: DEFAULT_SPEED,
+  transcriptionModel: '',
 }
 
 const MAX_CONVERSATIONS = 60
@@ -63,6 +64,7 @@ export function blankConversation(): Conversation {
     summary: null,
     memory: null,
     memorySelection: null,
+    writing: null,
     starred: false,
     folderId: null,
     temporary: false,
@@ -305,6 +307,14 @@ function migrateSchema(db: DatabaseSync): void {
     if (!has('messages', 'files')) db.exec('ALTER TABLE messages ADD COLUMN files TEXT')
     db.exec('PRAGMA user_version = 17')
   }
+  if (version < 18) {
+    const has = (table: string, column: string): boolean =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)
+    // The writing archive: a chat's switch for its tools, and the vision model that transcribes pages.
+    if (!has('conversations', 'writing')) db.exec('ALTER TABLE conversations ADD COLUMN writing INTEGER')
+    if (!has('config', 'transcription_model')) db.exec("ALTER TABLE config ADD COLUMN transcription_model TEXT NOT NULL DEFAULT ''")
+    db.exec('PRAGMA user_version = 18')
+  }
 }
 
 interface ConversationRow {
@@ -324,6 +334,7 @@ interface ConversationRow {
   folded: number
   recap: string | null
   tools: string | null
+  writing: number | null
 }
 
 interface FolderRow {
@@ -383,6 +394,7 @@ interface ConfigRow {
   auto_title: string
   speech_voice: string
   speech_speed: string
+  transcription_model: string
 }
 
 /** A row surviving corruption or a hand-edited value reads as "automatic" rather than throwing. */
@@ -413,15 +425,16 @@ function metaFromRow(row: ConversationRow): Omit<Conversation, 'messages'> {
     folded: row.folded === 1,
     recap: row.recap,
     tools: row.tools,
+    writing: row.writing == null ? null : row.writing === 1,
   }
 }
 
 const CONV_COLUMNS =
-  'id,name,created_at,updated_at,response_id,reasoning,summary_text,summary_through,memory,starred,memory_selection,folder_id,temporary,tools,folded,recap'
+  'id,name,created_at,updated_at,response_id,reasoning,summary_text,summary_through,memory,starred,memory_selection,folder_id,temporary,tools,folded,recap,writing'
 const CONV_PLACEHOLDERS = CONV_COLUMNS.split(',').map(() => '?').join(',')
 const UPDATE_CONV_META =
   'UPDATE conversations SET name=?, updated_at=?, response_id=?, reasoning=?, summary_text=?, summary_through=?, ' +
-  'memory=?, starred=?, memory_selection=?, folder_id=?, temporary=?, tools=?, folded=?, recap=? WHERE id=?'
+  'memory=?, starred=?, memory_selection=?, folder_id=?, temporary=?, tools=?, folded=?, recap=?, writing=? WHERE id=?'
 const memoryValue = (m: Conversation['memory']): number | null => (m == null ? null : m ? 1 : 0)
 const selectionValue = (s: Conversation['memorySelection']): string | null => (s == null ? null : JSON.stringify(s))
 
@@ -431,6 +444,7 @@ function convParams(c: Conversation): SQLInputValue[] {
     c.id, c.name, c.createdAt, c.updatedAt, c.responseId, c.reasoning ?? null,
     c.summary?.text ?? null, c.summary ? String(c.summary.through) : null, memoryValue(c.memory),
     c.starred ? 1 : 0, selectionValue(c.memorySelection), c.folderId ?? null, c.temporary ? 1 : 0, c.tools ?? null, c.folded ? 1 : 0, c.recap ?? null,
+    memoryValue(c.writing),
   ]
 }
 
@@ -439,21 +453,22 @@ function convMetaParams(c: Conversation): SQLInputValue[] {
   return [
     c.name, c.updatedAt, c.responseId, c.reasoning ?? null,
     c.summary?.text ?? null, c.summary ? String(c.summary.through) : null, memoryValue(c.memory),
-    c.starred ? 1 : 0, selectionValue(c.memorySelection), c.folderId ?? null, c.temporary ? 1 : 0, c.tools ?? null, c.folded ? 1 : 0, c.recap ?? null, c.id,
+    c.starred ? 1 : 0, selectionValue(c.memorySelection), c.folderId ?? null, c.temporary ? 1 : 0, c.tools ?? null, c.folded ? 1 : 0, c.recap ?? null,
+    memoryValue(c.writing), c.id,
   ]
 }
 
 const CONFIG_COLUMNS =
   'lm_studio_url, api_token, model, system_prompt, mcp_tools, context_length, reasoning, stall_seconds, history_chars, parallel, memory_default, ' +
-  'background_model, max_output_tokens, auto_title, speech_voice, speech_speed'
-const CONFIG_PLACEHOLDERS = Array(16).fill('?').join(',')
+  'background_model, max_output_tokens, auto_title, speech_voice, speech_speed, transcription_model'
+const CONFIG_PLACEHOLDERS = Array(17).fill('?').join(',')
 
 /** In CONFIG_COLUMNS order. */
 function configParams(c: ServerConfig): SQLInputValue[] {
   return [
     c.lmStudioUrl, c.apiToken, c.model, c.systemPrompt, c.mcpTools, c.contextLength,
     c.reasoning, c.stallSeconds, c.historyChars, c.parallel, c.memoryDefault,
-    c.backgroundModel, c.maxOutputTokens, c.autoTitle, c.speechVoice, c.speechSpeed,
+    c.backgroundModel, c.maxOutputTokens, c.autoTitle, c.speechVoice, c.speechSpeed, c.transcriptionModel,
   ]
 }
 
@@ -594,6 +609,7 @@ function configFromRow(row: ConfigRow): ServerConfig {
     autoTitle: row.auto_title === 'off' ? 'off' : 'on',
     speechVoice: isVoice(row.speech_voice) ? row.speech_voice : DEFAULT_VOICE,
     speechSpeed: row.speech_speed || DEFAULT_SPEED,
+    transcriptionModel: row.transcription_model ?? '',
   }
 }
 
@@ -733,7 +749,7 @@ export class Store {
         `INSERT INTO config (id, ${CONFIG_COLUMNS}) VALUES (1,${CONFIG_PLACEHOLDERS})`,
       ),
       updateConfig: this.db.prepare(
-        `UPDATE config SET lm_studio_url=?, api_token=?, model=?, system_prompt=?, mcp_tools=?, context_length=?, reasoning=?, stall_seconds=?, history_chars=?, parallel=?, memory_default=?, background_model=?, max_output_tokens=?, auto_title=?, speech_voice=?, speech_speed=? WHERE id=1`,
+        `UPDATE config SET lm_studio_url=?, api_token=?, model=?, system_prompt=?, mcp_tools=?, context_length=?, reasoning=?, stall_seconds=?, history_chars=?, parallel=?, memory_default=?, background_model=?, max_output_tokens=?, auto_title=?, speech_voice=?, speech_speed=?, transcription_model=? WHERE id=1`,
       ),
       selectFolders: this.db.prepare('SELECT * FROM folders ORDER BY name COLLATE NOCASE'),
       selectFolderById: this.db.prepare('SELECT * FROM folders WHERE id = ?'),
@@ -855,7 +871,7 @@ export class Store {
     if (current && current.messages.length === 0) {
       const blank = blankConversation()
       Object.assign(current, {
-        responseId: null, updatedAt: stamp(), reasoning: blank.reasoning, memory: blank.memory,
+        responseId: null, updatedAt: stamp(), reasoning: blank.reasoning, memory: blank.memory, writing: blank.writing,
         memorySelection: blank.memorySelection, folderId: blank.folderId, temporary: blank.temporary, tools: null,
       })
       this.writeMeta(current)
@@ -996,6 +1012,7 @@ export class Store {
     if (!conv) return undefined
     // Anything but a real on/off means "use the default".
     if ('memory' in patch) patch = { ...patch, memory: typeof patch.memory === 'boolean' ? patch.memory : null }
+    if ('writing' in patch) patch = { ...patch, writing: typeof patch.writing === 'boolean' ? patch.writing : null }
     if ('starred' in patch) patch = { ...patch, starred: patch.starred === true }
     // Anything but a real array of ids means "go back to automatic".
     if ('memorySelection' in patch) {

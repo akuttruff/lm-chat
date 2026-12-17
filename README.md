@@ -54,6 +54,12 @@ npm run screenshots                                # another; needs Google Chrom
 - **Memories.** What the model has learned about you, kept in a file you
   can read and edit, and offered to each chat or left out of it.
 - **Read aloud.** Each reply can be spoken by a local voice model.
+- **A writing archive for typed pages.** Turn on a chat's pen button, send
+  photos of pages from your typewriter, and tap **Save to writing**. A
+  local vision model transcribes them in the background, and the chat can
+  then search, read and quote your pages, file them into pieces in order,
+  and fix a misread line. The archive is the
+  writing-mcp server (`~/Code/writing-mcp`).
 - **Images and text files with a message.** Attach up to 20 images and
   20 text files to a message: pick them with the paperclip, paste them, or
   drop them anywhere in the window. Images go to a vision model, scaled down
@@ -102,6 +108,7 @@ among them.
 | Chatting | Node 24 or newer, and a model server with a chat model (below) |
 | Web research | The [minimal-mcp-deep-research](https://github.com/akuttruff/minimal-mcp-deep-research) server registered with the model server as `deep-research`, with a [Brave Search API](https://brave.com/search/api/) or [Tavily](https://tavily.com) key in its `env`, and the model server's authentication on |
 | Memories | The [lm-memory-mcp](https://github.com/akuttruff/lm-memory-mcp) server registered the same way, as `lm-chat-memory`; the model uses it to remember and forget |
+| The writing archive | The writing-mcp server (`~/Code/writing-mcp`) registered the same way, as `writing`, built in `../../writing-mcp` beside this project (`npm run deploy` builds it); and a vision model in LM Studio |
 | Reading replies aloud | A local speech server (below) |
 | Opening it on your phone | [Tailscale](https://tailscale.com) on both devices, with Tailscale Serve in front of LM Chat (see *Development*) |
 
@@ -219,6 +226,7 @@ notice if the server cannot be reached.
 | Give up after | Seconds of *silence* before a reply is abandoned. `0` waits forever. |
 | Parallel replies | How many chats can be answered at once (default 4). Match the model's **Parallel** setting in LM Studio. `0` means no limit. |
 | Conversation replayed | Characters of history sent with each message (default 24000), counting the text of files sent earlier in the chat. Older turns are summarized. `0` sends everything. |
+| Transcription model | The vision model that reads pages saved to the writing archive. Blank uses the chat model. |
 | Context length | Leave blank. Setting it here makes LM Studio load a new model instance for every message. |
 
 ## Development

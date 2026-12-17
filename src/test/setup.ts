@@ -82,3 +82,5 @@ if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => 
 // No test may read or write the real memory pool (~/.lm-memory). One that
 // wants memories passes its own file; everything else sees none.
 process.env.MEMORY_DB = path.join(os.tmpdir(), `lm-chat-test-no-memory-${process.pid}.sqlite`)
+// Nor the writing archive (~/.writing): a test that saves pages passes its own.
+process.env.WRITING_DB = path.join(os.tmpdir(), `lm-chat-test-no-writing-${process.pid}`, 'writing.sqlite')

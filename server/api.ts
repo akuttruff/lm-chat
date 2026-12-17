@@ -18,6 +18,7 @@ import { clearCapabilityCache, reasoningCapability, toModelConfig, withOffOption
 import { ModelLoader } from './model-load.ts'
 import { ModelMemory, TooBigError } from './lm-memory.ts'
 import { FileError, makeFile } from './files.ts'
+import { WritingArchive } from './writing.ts'
 import { MAX_FILES_TOTAL_CHARS, fileUploads } from '../src/lib/textFiles.ts'
 import { SpeechError, Tracks, readSpeakRequest, synthesize, trackType } from './speech.ts'
 import { isVoice, speedOf } from '../src/lib/speech.ts'
@@ -57,6 +58,8 @@ export interface ApiOptions {
   dir?: string
   /** The shared memory file; defaults to MEMORY_DB or ~/.lm-memory/memory.sqlite. */
   memoryDb?: string
+  /** The writing archive; defaults to WRITING_DB or ~/.writing/writing.sqlite. */
+  writingDb?: string
   /** How tracks are shrunk for the phone; null keeps WAV (tests), absent uses afconvert. */
   trackEncoder?: import('./speech.ts').TrackEncoder | null
 }
@@ -217,6 +220,8 @@ export interface ApiState {
    * Optional: state kept from before a code change may predate it.
    */
   models?: ModelLoader
+  /** The writing archive's transcription queue: one per process, so a reload doesn't start a second. */
+  writing?: WritingArchive
 }
 
 const newModelLoader = (bus: Bus): ModelLoader => new ModelLoader((payload) => bus.send({ type: 'model', payload }))
@@ -241,6 +246,8 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
   // Kept in the state, like the engine's: a dev-server reload keeps the plugin processes rather than starting more.
   const tools = state.tools ??= new PluginTools()
   const engine = new Engine(store, bus, undefined, state.engine, memories, models, tools.run)
+  const writing = state.writing ??= new WritingArchive({ store, slots: engine.slots, capabilities: reasoningCapability }, options.writingDb)
+  writing.start()
   // Which models LM Studio holds in memory, for ejecting and loading them from Settings.
   const memory = new ModelMemory(() => {
     const c = store.getConfig()
@@ -597,6 +604,20 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
       return undefined
     }
 
+    // --- writing archive ------------------------------------------------
+    // Save a message's photos as pages of the writing archive, to be
+    // transcribed in the background (server/writing.ts).
+    if (url === '/api/writing/pages' && method === 'POST') {
+      void readBody(req).then((body) => {
+        const { chatId, messageId } = (body ?? {}) as { chatId?: unknown; messageId?: unknown }
+        const conv = typeof chatId === 'string' ? store.get(chatId) : undefined
+        const message = conv?.messages.find((m) => String(m.id) === String(messageId))
+        if (!message?.images?.length) return json(res, 400, { error: 'That message has no photos to save.' })
+        return json(res, 200, { pages: writing.save(message.images.map((i) => i.id)) })
+      }).catch((err: Error) => json(res, 400, { error: err.message }))
+      return undefined
+    }
+
     // --- conversations --------------------------------------------------
     if (url === '/api/chats' && method === 'GET') {
       return bigJson(req, res, 200, listView(store.getConversations()))
@@ -692,7 +713,7 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
             allowed.name = input.name
           }
           if ('reasoning' in input) allowed.reasoning = typeof input.reasoning === 'string' ? input.reasoning : null
-          for (const key of ['memory', 'memorySelection', 'starred', 'folderId', 'temporary', 'folded', 'recap'] as const) {
+          for (const key of ['memory', 'memorySelection', 'writing', 'starred', 'folderId', 'temporary', 'folded', 'recap'] as const) {
             if (key in input) (allowed as Record<string, unknown>)[key] = input[key]
           }
           const conv = store.patch(id, allowed)

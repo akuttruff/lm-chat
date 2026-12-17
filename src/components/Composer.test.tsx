@@ -115,6 +115,22 @@ describe('text files', () => {
   })
 })
 
+describe('writing chip', () => {
+  it('shows whether the writing archive is on for this chat, fills the pen when on, and toggles it', async () => {
+    const user = userEvent.setup()
+    const onToggle = vi.fn()
+    const { container, rerender } = render(<Composer onSend={vi.fn()} writingOn={false} onToggleWriting={onToggle} />)
+    const chip = screen.getByRole('button', { name: 'Writing archive off for this chat' })
+    expect(chip).toHaveAttribute('aria-pressed', 'false')
+    expect(container.querySelector('.writing-chip svg')).toHaveAttribute('fill', 'none')
+    await user.click(chip)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    rerender(<Composer onSend={vi.fn()} writingOn onToggleWriting={onToggle} />)
+    expect(screen.getByRole('button', { name: 'Writing archive on for this chat' })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.writing-chip svg')).toHaveAttribute('fill', 'currentColor')
+  })
+})
+
 describe('memory chip', () => {
   it('shows whether memory is on for this chat, and toggles it', async () => {
     const user = userEvent.setup()
