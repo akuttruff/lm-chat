@@ -58,8 +58,9 @@ npm run screenshots                                # another; needs Google Chrom
   photos of pages from your typewriter, and tap **Save to writing**. A
   local vision model transcribes them in the background, and the chat can
   then search, read and quote your pages, file them into pieces in order,
-  and fix a misread line. The archive is the
-  writing-mcp server (`~/Code/writing-mcp`).
+  and fix a misread line. While the pen is on, the chat has the writing
+  tools only: no web research and no memory, so it works from your pages.
+  The archive is the writing-mcp server (`~/Code/writing-mcp`).
 - **Images and text files with a message.** Attach up to 20 images and
   20 text files to a message: pick them with the paperclip, paste them, or
   drop them anywhere in the window. Images go to a vision model, scaled down

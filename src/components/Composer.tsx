@@ -47,6 +47,9 @@ export default function Composer({
   // now and then (memories, temporary, export) live there, so the row stays
   // one line on a phone. Delete sits beside memory, well away from it.
   const [moreOpen, setMoreOpen] = useState(false)
+  // The pen gives a chat the writing archive and nothing else (server/request.ts):
+  // memory is set aside meanwhile, its own setting kept for when the pen goes off.
+  const memoryActive = memoryOn && !writingOn
   const moreRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!moreOpen) return undefined
@@ -223,15 +226,16 @@ export default function Composer({
       {onToggleMemory && (
         <button
           type="button"
-          className={`reasoning-chip memory-chip${memoryOn ? ' on' : ''}`}
+          className={`reasoning-chip memory-chip${memoryActive ? ' on' : ''}`}
           onClick={onToggleMemory}
-          aria-pressed={memoryOn}
-          aria-label={memoryOn ? 'Memory on for this chat' : 'Memory off for this chat'}
-          title={memoryOn ? 'Memory on -- tap to turn off for this chat' : 'Memory off -- tap to turn on for this chat'}
+          disabled={writingOn}
+          aria-pressed={memoryActive}
+          aria-label={writingOn ? 'Memory is off while the writing archive is on' : memoryOn ? 'Memory on for this chat' : 'Memory off for this chat'}
+          title={writingOn ? 'Memory and web research are off while the writing archive is on' : memoryOn ? 'Memory on -- tap to turn off for this chat' : 'Memory off -- tap to turn on for this chat'}
         >
           {/* Filled when on, outline when off -- a second cue alongside color,
               so on/off doesn't come down to spotting a shade of green. */}
-          <Brain size={14} aria-hidden="true" fill={memoryOn ? 'currentColor' : 'none'} />
+          <Brain size={14} aria-hidden="true" fill={memoryActive ? 'currentColor' : 'none'} />
         </button>
       )}
       {onToggleWriting && (
@@ -241,7 +245,7 @@ export default function Composer({
           onClick={onToggleWriting}
           aria-pressed={writingOn}
           aria-label={writingOn ? 'Writing archive on for this chat' : 'Writing archive off for this chat'}
-          title={writingOn ? 'Writing archive on -- tap to turn off for this chat' : 'Writing archive off -- tap to turn on, to save and work with typed pages'}
+          title={writingOn ? 'Writing archive on (and nothing else) -- tap to turn off for this chat' : 'Writing archive off -- tap to turn on, to save and work with typed pages; web research and memory are off meanwhile'}
         >
           {/* Filled when on, like the brain: on/off isn't left to color alone. */}
           <PenLine size={14} aria-hidden="true" fill={writingOn ? 'currentColor' : 'none'} />
@@ -272,7 +276,7 @@ export default function Composer({
           </button>
           {moreOpen && (
             <div className="more-menu" role="menu" aria-label="More actions">
-              {memoryOn && onPickMemories && (
+              {memoryActive && onPickMemories && (
                 <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onPickMemories() }}>
                   <ListChecks size={14} aria-hidden="true" /> Choose memories for this chat
                 </button>

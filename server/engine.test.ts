@@ -186,16 +186,19 @@ describe('request body', () => {
     ])
   })
 
-  it('offers the writing archive only in a chat with its pen button on', async () => {
+  it('offers the writing archive only in a chat with its pen button on, and nothing else there', async () => {
     const ids = async (): Promise<string[]> => {
       const f = streams([evt({ type: 'chat.end', result: {} })])
       vi.stubGlobal('fetch', f)
       await engine.runTurn(convId, 'hi')
       return (bodyOf(f).integrations as { id: string }[]).map((i) => i.id)
     }
-    expect(await ids()).not.toContain('mcp/writing')
-    store.patch(convId, { writing: true })
-    expect(await ids()).toEqual(['mcp/deep-research', 'mcp/writing'])
+    expect(await ids()).toEqual(['mcp/deep-research'])
+    store.patch(convId, { writing: true, memory: true })
+    // Neither research nor memory while the pen is on, whatever the brain button says.
+    expect(await ids()).toEqual(['mcp/writing'])
+    store.patch(convId, { writing: false })
+    expect(await ids()).toEqual(['mcp/deep-research', 'mcp/lm-chat-memory'])
     store.patch(convId, { writing: 'yes' as unknown as boolean })
     expect(await ids()).not.toContain('mcp/writing')
   })
@@ -525,6 +528,13 @@ describe('memory', () => {
     expect(plugins(body)).toContain('mcp/lm-chat-memory')
     expect(String(body.system_prompt).startsWith(DATE_NOTE)).toBe(true)
     expect(String(body.system_prompt)).toMatch(/\n\nBe kind\.[\s\S]*\[a1\] Favorite color is green/)
+  })
+
+  it('stays out of a chat with the pen button on, saved memories included', async () => {
+    store.patch(convId, { memory: true, writing: true })
+    const body = await turn()
+    expect(plugins(body)).toEqual(['mcp/writing'])
+    expect(String(body.system_prompt ?? '')).not.toMatch(/Favorite color is green/)
   })
 
   it('lets a chat turn it on with the brain button, and back off', async () => {

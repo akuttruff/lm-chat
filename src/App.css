@@ -1206,6 +1206,7 @@ html, body, #root {
  */
 .memory-chip { padding: 0 11px; color: var(--paper-dim); border-color: var(--line); }
 .memory-chip.on { color: var(--paper); background: var(--moss-dim); border-color: var(--moss); }
+.memory-chip:disabled { opacity: 0.4; cursor: default; }
 .writing-chip { padding: 0 11px; color: var(--paper-dim); border-color: var(--line); }
 .writing-chip.on { color: var(--paper); background: var(--moss-dim); border-color: var(--moss); }
 

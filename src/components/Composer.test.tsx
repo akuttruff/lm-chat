@@ -131,6 +131,17 @@ describe('writing chip', () => {
   })
 })
 
+describe('writing chip and memory', () => {
+  it('sets memory aside while the pen is on, and gives it back after', () => {
+    const { rerender } = render(<Composer onSend={vi.fn()} memoryOn onToggleMemory={vi.fn()} writingOn onToggleWriting={vi.fn()} onPickMemories={vi.fn()} />)
+    const brain = screen.getByRole('button', { name: 'Memory is off while the writing archive is on' })
+    expect(brain).toBeDisabled()
+    expect(brain).toHaveAttribute('aria-pressed', 'false')
+    rerender(<Composer onSend={vi.fn()} memoryOn onToggleMemory={vi.fn()} writingOn={false} onToggleWriting={vi.fn()} onPickMemories={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Memory on for this chat' })).toBeEnabled()
+  })
+})
+
 describe('memory chip', () => {
   it('shows whether memory is on for this chat, and toggles it', async () => {
     const user = userEvent.setup()

@@ -129,14 +129,19 @@ export async function requestFor(
     ? fitReasoning(requested, (await sources.capabilities(config)) ?? manifestCapability(config.model))
     : null
   if (reasoning) body.reasoning = reasoning
-  // Every chat gets the same tools: web research always (fetch_page only
-  // once you've written a link: see tool-policy.ts), and memory only when
-  // this chat has the brain button on. Memory is off by default.
-  const memoryOn = conv.memory ?? false
-  const integrations: Integration[] = [researchIntegration(yourLinks(text, history))]
+  // A chat with its pen button on works with the writing archive alone: no
+  // web research, no memory tools and no memories in the prompt, so the
+  // model works from your pages and nothing else. (The brain button's
+  // setting is kept, and applies again once the pen is off.) Any other chat
+  // gets web research always (fetch_page only once you've written a link:
+  // see tool-policy.ts), and memory when its brain button is on, which is
+  // off by default.
+  const writingOn = conv.writing === true
+  const memoryOn = !writingOn && (conv.memory ?? false)
+  const integrations: Integration[] = writingOn
+    ? [{ type: 'plugin', id: WRITING_PLUGIN }]
+    : [researchIntegration(yourLinks(text, history))]
   if (memoryOn) integrations.push({ type: 'plugin', id: MEMORY_PLUGIN })
-  // The writing archive's tools, in a chat that has its pen button on.
-  if (conv.writing) integrations.push({ type: 'plugin', id: WRITING_PLUGIN })
   body.integrations = integrations
   // Every turn carries its own context, so no turn depends on the last one
   // having succeeded.
