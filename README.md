@@ -54,6 +54,14 @@ npm run screenshots                                # another; needs Google Chrom
 - **Memories.** What the model has learned about you, kept in a file you
   can read and edit, and offered to each chat or left out of it.
 - **Read aloud.** Each reply can be spoken by a local voice model.
+- **Images and text files with a message.** Attach up to 20 images and
+  20 text files to a message: pick them with the paperclip, paste them, or
+  drop them anywhere in the window. Images go to a vision model, scaled down
+  to at most 1600 pixels on a side. A text file can be any plain text
+  (Markdown, CSV, JSON, code, logs), up to 200,000 characters, and
+  400,000 for all of one message's files. The model reads each file in
+  full on that turn, and later turns see it again in the conversation
+  history. PDF and Word files aren't read; paste their text instead.
 - **Files to download.** Ask for a document and it arrives as a file:
   web pages, CSV, code and other text as they are, and PDFs, Word
   documents, Excel sheets and PNG images made on your computer from what
@@ -210,7 +218,7 @@ notice if the server cannot be reached.
 | Default reasoning effort | For new chats; each chat can override it. |
 | Give up after | Seconds of *silence* before a reply is abandoned. `0` waits forever. |
 | Parallel replies | How many chats can be answered at once (default 4). Match the model's **Parallel** setting in LM Studio. `0` means no limit. |
-| Conversation replayed | Characters of history sent with each message (default 24000). Older turns are summarized. `0` sends everything. |
+| Conversation replayed | Characters of history sent with each message (default 24000), counting the text of files sent earlier in the chat. Older turns are summarized. `0` sends everything. |
 | Context length | Leave blank. Setting it here makes LM Studio load a new model instance for every message. |
 
 ## Development
@@ -262,6 +270,9 @@ your chat anywhere:
   than the reply ending.
 - **Memory is off by default**, so a page can't make the model save or
   delete memories in a chat where you haven't turned memory on.
+
+A text file you attach reaches the model the same way a page does, so a
+file from somewhere you don't trust is covered by the same rules.
 
 A search query is a way out too: an injected page could ask the model to
 put the conversation into one. The deep-research server limits that and
