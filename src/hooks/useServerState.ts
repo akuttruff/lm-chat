@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type {
-  Conversation, ConversationMeta, ConversationStore, DeletedFolder, Folder, FolderUpdate, ImageUpload, Message, ModelLoadState, PublicConfig, Status,
+  Conversation, ConversationMeta, ConversationStore, DeletedFolder, Folder, FolderUpdate, ImageUpload, Message, MessageFile, ModelLoadState, PublicConfig, Status,
   SearchHit,
 } from '../types.ts'
 import { chime } from '../lib/chime.ts'
@@ -32,7 +32,7 @@ export interface ServerState {
   busy: boolean
   /** Every chat with a reply in flight, keyed by id, e.g. for the chat list. */
   working: Record<string, ChatStatus>
-  send: (text: string, images?: ImageUpload[]) => Promise<void>
+  send: (text: string, images?: ImageUpload[], files?: MessageFile[]) => Promise<void>
   stop: () => Promise<void>
   /** Re-run the last message you sent, replacing the reply that followed it. */
   retry: () => Promise<void>
@@ -356,11 +356,15 @@ export default function useServerState(): ServerState {
     Object.entries(statuses).filter(([, st]) => st.state === 'pending'),
   )
 
-  const send = useCallback(async (text: string, images?: ImageUpload[]) => {
+  const send = useCallback(async (text: string, images?: ImageUpload[], files?: MessageFile[]) => {
     const id = activeIdRef.current
     if (!id) return
     setStatuses((prev) => ({ ...prev, [id]: { state: 'pending', text: 'sending...', startedAt: prev[id]?.startedAt ?? null } }))
-    await post(`/api/chats/${encodeURIComponent(id)}/turns`, images?.length ? { text, images } : { text })
+    await post(`/api/chats/${encodeURIComponent(id)}/turns`, {
+      text,
+      ...(images?.length ? { images } : {}),
+      ...(files?.length ? { files } : {}),
+    })
   }, [])
 
   const compact = useCallback(async () => {

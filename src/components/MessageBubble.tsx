@@ -1,6 +1,7 @@
 import { Suspense, lazy, memo, useState } from 'react'
-import { Maximize2 } from 'lucide-react'
-import type { MessageImage, MessageRole, ReplyStats } from '../types.ts'
+import { FileText, Maximize2 } from 'lucide-react'
+import type { MessageFile, MessageImage, MessageRole, ReplyStats } from '../types.ts'
+import { charCount } from '../lib/textFiles'
 import SpeakButton, { SpeechPlayer } from './SpeakButton'
 import CopyButton from './CopyButton'
 import SaveButton from './SaveButton'
@@ -15,6 +16,8 @@ interface MessageBubbleProps {
   text?: string
   /** User messages: the images sent with the text. */
   images?: MessageImage[]
+  /** User messages: the text files sent with it. */
+  files?: MessageFile[]
   model?: string
   /** The specific LM Studio instance that answered, preferred over `model`. */
   instance?: string
@@ -41,7 +44,7 @@ function statsLine(s: ReplyStats): string {
 }
 
 function MessageBubble({
-  id, role, text, images, model, instance, elapsed, streaming, stats, title,
+  id, role, text, images, files, model, instance, elapsed, streaming, stats, title,
 }: MessageBubbleProps) {
   const isError = role === 'error'
   const wrapClass = `msg ${isError ? 'error' : role}`
@@ -56,6 +59,21 @@ function MessageBubble({
             <a key={img.id} href={`/api/images/${img.id}`} target="_blank" rel="noreferrer" title={img.name}>
               <img src={`/api/images/${img.id}`} alt={img.name} loading="lazy" />
             </a>
+          ))}
+        </div>
+      )}
+      {files && files.length > 0 && (
+        // Folded to a name and size, as they were attached; open one to read it.
+        <div className="bubble-files">
+          {files.map((f, i) => (
+            <details key={`${f.name}-${i}`} className="bubble-file">
+              <summary title={f.name}>
+                <FileText size={14} aria-hidden="true" />
+                <span className="name">{f.name}</span>
+                <span className="size">{charCount(f.text.length)}</span>
+              </summary>
+              <pre>{f.text}</pre>
+            </details>
           ))}
         </div>
       )}

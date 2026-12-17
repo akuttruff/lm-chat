@@ -12,7 +12,7 @@ import { buildHistoryPrompt, planCompaction, planFullCompaction, summarizerInput
 import { Store } from './store.ts'
 import { Memories } from './memory.ts'
 import { DatabaseSync } from 'node:sqlite'
-import type { ImageUpload, Message, ModelLoadState, ServerConfig } from '../src/types.ts'
+import type { ImageUpload, Message, MessageFile, ModelLoadState, ServerConfig } from '../src/types.ts'
 
 let dir: string
 let store: Store
@@ -1543,6 +1543,45 @@ describe('images on a turn', () => {
       .rejects.toThrow(/type must match/)
     await expect(engine.runTurn(convId, 'x', { images: [{ name: 'a', mime: 'image/png', dataUrl: 'http://x/y.png' }] }))
       .rejects.toThrow(/data URL/)
+  })
+})
+
+describe('text files on a turn', () => {
+  const notes = { name: 'notes.md', text: '# Plan\n\nShip on Friday.\n' }
+  const turn = async (text: string, opts?: { files?: MessageFile[]; retry?: boolean }): Promise<Record<string, unknown>> => {
+    const f = streams([evt({ type: 'message.delta', content: 'ok' }), evt({ type: 'chat.end', result: {} })])
+    vi.stubGlobal('fetch', f)
+    await engine.runTurn(convId, text, opts)
+    return bodyOf(f)
+  }
+
+  it('gives the model each file in full ahead of the words, and keeps the files on the message', async () => {
+    const body = await turn('when do we ship?', { files: [notes] })
+    expect(body.input).toMatch(/^<file name="notes\.md">\n# Plan\n\nShip on Friday\.\n<\/file>\n\nwhen do we ship\?\n\n\[Sent /)
+    const sent = messages()[0]!
+    expect(sent.text).toBe('when do we ship?')
+    expect(sent.files).toEqual([notes])
+    // Kept through the database, not only in memory.
+    expect(new Store({ dir }).get(convId)!.messages[0]!.files).toEqual([notes])
+  })
+
+  it('a file alone is a message', async () => {
+    const body = await turn('', { files: [notes] })
+    expect(body.input).toMatch(/<\/file>\n\n\[Sent /)
+  })
+
+  it('later turns replay the file in the transcript', async () => {
+    await turn('read this', { files: [notes] })
+    const body = await turn('and the date again?')
+    expect(String(body.system_prompt)).toContain('User: <file name="notes.md">\n# Plan\n\nShip on Friday.\n</file>\n\nread this')
+    expect(String(body.input)).not.toContain('<file')
+  })
+
+  it('a retry sends the file again from what was saved', async () => {
+    await turn('read this', { files: [notes] })
+    const body = await turn('', { retry: true })
+    expect(body.input).toMatch(/^<file name="notes\.md">/)
+    expect(messages().filter((m) => m.role === 'user')).toHaveLength(1)
   })
 })
 

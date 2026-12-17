@@ -1,11 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { ArrowUp, Brain, Copy, Download, Ellipsis, Folder, Gauge, Ghost, ImagePlus, ListChecks, PanelBottomClose, Square, Trash2, X } from 'lucide-react'
+import { ArrowUp, Brain, Copy, Download, Ellipsis, FileText, Folder, Gauge, Ghost, ListChecks, PanelBottomClose, Paperclip, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { ACCEPTED, hasImage, imageFiles, prepareImage } from '../lib/images'
-import type { ImageUpload } from '../types.ts'
+import { ACCEPTED, prepareImage } from '../lib/images'
+import { MAX_FILES_PER_MESSAGE, MAX_FILES_TOTAL_CHARS, TEXT_ACCEPT, carriesFiles, charCount, filesIn, readTextFile } from '../lib/textFiles'
+import type { ImageUpload, MessageFile } from '../types.ts'
 
 interface ComposerProps {
-  onSend: (text: string, images?: ImageUpload[]) => void
+  onSend: (text: string, images?: ImageUpload[], files?: MessageFile[]) => void
   disabled?: boolean
   busy?: boolean
   onStop?: () => void
@@ -31,8 +32,9 @@ interface ComposerProps {
   onCollapse?: () => void
 }
 
-/** As many as the server takes per message (see api.ts). */
+/** As many images as the server takes per message (see api.ts). */
 const MAX_ATTACHMENTS = 20
+const isImage = (type: string): boolean => ACCEPTED.includes(type)
 
 export default function Composer({
   onSend, disabled, busy, onStop, reasoningLabel, onOpenReasoning, temporaryOn = false, onToggleTemporary,
@@ -55,8 +57,10 @@ export default function Composer({
   // Images waiting to go with the next message: picked, pasted or dropped,
   // already scaled down (see prepareImage), shown as thumbnails until sent.
   const [images, setImages] = useState<ImageUpload[]>([])
+  // Text files waiting likewise, already read: their text goes with the message.
+  const [files, setFiles] = useState<MessageFile[]>([])
   const [preparing, setPreparing] = useState(false)
-  // An image is being dragged over the window: the composer lights up as the target.
+  // A file is being dragged over the window: the composer lights up as the target.
   const [dragging, setDragging] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -69,14 +73,18 @@ export default function Composer({
     }
   }, [])
 
-  const attach = useCallback(async (files: File[]): Promise<void> => {
-    if (!files.length) return
+  // Images and text files, sorted by type: an image is scaled down to send,
+  // anything else is read as text (and refused if it isn't).
+  const attach = useCallback(async (picked: File[]): Promise<void> => {
+    if (!picked.length) return
     setPreparing(true)
     try {
+      const pictures = picked.filter((f) => isImage(f.type))
+      const texts = picked.filter((f) => !isImage(f.type))
       const room = MAX_ATTACHMENTS - images.length
-      if (files.length > room) toast.error(`Up to ${MAX_ATTACHMENTS} images per message`)
+      if (pictures.length > room) toast.error(`Up to ${MAX_ATTACHMENTS} images per message`)
       const ready: ImageUpload[] = []
-      for (const f of files.slice(0, Math.max(room, 0))) {
+      for (const f of pictures.slice(0, Math.max(room, 0))) {
         try {
           ready.push(await prepareImage(f))
         } catch (err) {
@@ -84,10 +92,29 @@ export default function Composer({
         }
       }
       if (ready.length) setImages((prev) => [...prev, ...ready])
+
+      const fileRoom = MAX_FILES_PER_MESSAGE - files.length
+      if (texts.length > fileRoom) toast.error(`Up to ${MAX_FILES_PER_MESSAGE} files per message`)
+      let total = files.reduce((n, f) => n + f.text.length, 0)
+      const read: MessageFile[] = []
+      for (const f of texts.slice(0, Math.max(fileRoom, 0))) {
+        try {
+          const file = await readTextFile(f)
+          if (total + file.text.length > MAX_FILES_TOTAL_CHARS) {
+            toast.error(`${file.name} doesn't fit: one message's files can come to ${charCount(MAX_FILES_TOTAL_CHARS)}`)
+            continue
+          }
+          total += file.text.length
+          read.push(file)
+        } catch (err) {
+          toast.error((err as Error).message)
+        }
+      }
+      if (read.length) setFiles((prev) => [...prev, ...read])
     } finally {
       setPreparing(false)
     }
-  }, [images.length])
+  }, [images.length, files])
 
   // Drop anywhere in the window: a screenshot dragged from the desktop
   // shouldn't have to land on the message box exactly. Without
@@ -97,18 +124,18 @@ export default function Composer({
   useEffect(() => {
     if (disabled) return
     const over = (e: DragEvent): void => {
-      if (!hasImage(e.dataTransfer?.items)) return
+      if (!carriesFiles(e.dataTransfer?.items)) return
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
       setDragging(true)
     }
     const leave = (e: DragEvent): void => { if (e.relatedTarget == null) setDragging(false) }
     const drop = (e: DragEvent): void => {
-      const files = imageFiles(e.dataTransfer?.items)
+      const dropped = filesIn(e.dataTransfer?.items, isImage)
       setDragging(false)
-      if (!files.length) return
+      if (!dropped.length) return
       e.preventDefault()
-      void attach(files)
+      void attach(dropped)
     }
     window.addEventListener('dragover', over)
     window.addEventListener('dragleave', leave)
@@ -123,10 +150,11 @@ export default function Composer({
   const handleSubmit = (e: React.FormEvent | React.KeyboardEvent) => {
     e.preventDefault()
     const trimmed = text.trim()
-    if ((!trimmed && !images.length) || disabled || preparing) return
-    onSend(trimmed, images.length ? images : undefined)
+    if ((!trimmed && !images.length && !files.length) || disabled || preparing) return
+    onSend(trimmed, images.length ? images : undefined, files.length ? files : undefined)
     setText('')
     setImages([])
+    setFiles([])
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
 
@@ -137,16 +165,16 @@ export default function Composer({
     }
   }
 
-  // A screenshot pasted from the clipboard is the common case on a Mac;
-  // text pastes go through untouched.
+  // A screenshot pasted from the clipboard is the common case on a Mac, and
+  // a file copied in the Finder pastes as one; text pastes go through untouched.
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = imageFiles(e.clipboardData?.items)
-    if (!files.length) return
+    const pasted = filesIn(e.clipboardData?.items, isImage, true)
+    if (!pasted.length) return
     e.preventDefault()
-    void attach(files)
+    void attach(pasted)
   }
 
-  const canSend = !disabled && !preparing && (text.trim().length > 0 || images.length > 0)
+  const canSend = !disabled && !preparing && (text.trim().length > 0 || images.length > 0 || files.length > 0)
 
   return (
     <form className={`composer${dragging ? ' dragging' : ''}`} onSubmit={handleSubmit}>
@@ -257,7 +285,7 @@ export default function Composer({
         </span>
       )}
       </div>
-      <div className="composer-attachments" aria-label="Images to send">
+      <div className="composer-attachments" aria-label="Images and files to send">
         {images.map((img, i) => (
           <div key={`${img.name}-${i}`} className="attachment">
             <img src={img.dataUrl} alt={img.name} />
@@ -271,32 +299,47 @@ export default function Composer({
             </button>
           </div>
         ))}
+        {files.map((f, i) => (
+          <div key={`${f.name}-${i}`} className="attachment file-attachment" title={f.name}>
+            <FileText size={16} aria-hidden="true" />
+            <span className="name">{f.name}</span>
+            <span className="size">{charCount(f.text.length)}</span>
+            <button
+              type="button"
+              className="remove"
+              aria-label={`Remove ${f.name}`}
+              onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
       </div>
       <div className="composer-row">
         <input
           ref={fileRef}
           type="file"
-          accept={ACCEPTED.join(',')}
+          accept={[...ACCEPTED, ...TEXT_ACCEPT].join(',')}
           multiple
           hidden
-          aria-label="Choose images"
+          aria-label="Choose images or text files"
           onChange={(e) => { void attach(Array.from(e.target.files ?? [])); e.target.value = '' }}
         />
         <button
           type="button"
           className="attach-btn"
-          aria-label="Add an image"
-          title="Add an image (or paste one)"
-          disabled={disabled || preparing || images.length >= MAX_ATTACHMENTS}
+          aria-label="Add images or text files"
+          title="Add images or text files (or paste or drop them)"
+          disabled={disabled || preparing || (images.length >= MAX_ATTACHMENTS && files.length >= MAX_FILES_PER_MESSAGE)}
           onClick={() => fileRef.current?.click()}
         >
-          <ImagePlus size={18} aria-hidden="true" />
+          <Paperclip size={18} aria-hidden="true" />
         </button>
         <textarea
           ref={textareaRef}
           className="composer-input"
           rows={1}
-          placeholder={images.length ? 'Say something about the image, or just send' : 'Message'}
+          placeholder={images.length || files.length ? `Say something about the ${images.length && !files.length ? 'image' : 'file'}, or just send` : 'Message'}
           autoComplete="off"
           value={text}
           onChange={(e) => { setText(e.target.value); autoGrow() }}

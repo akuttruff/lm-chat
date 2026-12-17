@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue, StatementSync } from 'node:sqlite'
 import type {
-  Conversation, ConversationStore, Folder, Message, MessageImage, MessageRole, ReplyStats, ServerConfig,
+  Conversation, ConversationStore, Folder, Message, MessageFile, MessageImage, MessageRole, ReplyStats, ServerConfig,
 } from '../src/types.ts'
 import { DEFAULT_SPEED, DEFAULT_VOICE, isVoice } from '../src/lib/speech.ts'
 
@@ -298,6 +298,13 @@ function migrateSchema(db: DatabaseSync): void {
     // keep the unused column; the number stays taken so the next step (17) runs everywhere.
     db.exec('PRAGMA user_version = 16')
   }
+  if (version < 17) {
+    const has = (table: string, column: string): boolean =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)
+    // Text files sent with a message, names and text, as JSON.
+    if (!has('messages', 'files')) db.exec('ALTER TABLE messages ADD COLUMN files TEXT')
+    db.exec('PRAGMA user_version = 17')
+  }
 }
 
 interface ConversationRow {
@@ -356,6 +363,7 @@ interface MessageRow {
   images: string | null
   args: string | null
   readings: string | null
+  files: string | null
 }
 
 interface ConfigRow {
@@ -450,8 +458,8 @@ function configParams(c: ServerConfig): SQLInputValue[] {
 }
 
 const MESSAGE_COLUMNS =
-  'conversation_id,position,id,role,text,streaming,model,instance,elapsed,name,plugin,output,failed,response_id,stats,images,args,readings'
-const MESSAGE_PLACEHOLDERS = Array(18).fill('?').join(',')
+  'conversation_id,position,id,role,text,streaming,model,instance,elapsed,name,plugin,output,failed,response_id,stats,images,args,readings,files'
+const MESSAGE_PLACEHOLDERS = Array(19).fill('?').join(',')
 
 /** A tool call's parameters, stored as JSON; a corrupt value, or anything but an object, reads as none. */
 function parseArgs(raw: string | null): Record<string, unknown> | undefined {
@@ -491,6 +499,20 @@ function parseImages(raw: string | null): MessageImage[] | undefined {
   }
 }
 
+/** Text files stored as JSON; a corrupt value reads as none. */
+function parseFiles(raw: string | null): MessageFile[] | undefined {
+  if (raw == null) return undefined
+  try {
+    const list = JSON.parse(raw) as unknown
+    if (!Array.isArray(list)) return undefined
+    const files = list.filter((f): f is MessageFile =>
+      typeof f === 'object' && f !== null && typeof (f as MessageFile).name === 'string' && typeof (f as MessageFile).text === 'string')
+    return files.length ? files : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Stats stored as JSON; a hand-edited or corrupt value reads as none. */
 function parseStats(raw: string | null): ReplyStats | undefined {
   if (raw == null) return undefined
@@ -521,6 +543,8 @@ function messageFromRow(row: MessageRow): Message {
   if (stats) m.stats = stats
   const images = parseImages(row.images)
   if (images) m.images = images
+  const files = parseFiles(row.files)
+  if (files) m.files = files
   const args = parseArgs(row.args)
   if (args) m.args = args
   const readings = parseReadings(row.readings)
@@ -548,6 +572,7 @@ function messageParams(conversationId: string, position: number, m: Message): SQ
     m.images?.length ? JSON.stringify(m.images) : null,
     m.args ? JSON.stringify(m.args) : null,
     m.readings ? JSON.stringify(m.readings) : null,
+    m.files?.length ? JSON.stringify(m.files) : null,
   ]
 }
 

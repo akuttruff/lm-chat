@@ -74,7 +74,7 @@ describe('chat PATCH takes only settable fields', () => {
 
   it('answers an oversized body with a 400 instead of dropping the connection', async () => {
     const created = await (await send('/api/chats', 'POST')).json() as { id: string }
-    const huge = 'x'.repeat(216 * 1024 * 1024)
+    const huge = 'x'.repeat(220 * 1024 * 1024)
     const res = await send('/api/chats/' + created.id, 'PATCH', { name: huge })
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: string }).error).toMatch(/too large/)
@@ -305,6 +305,25 @@ describe('branching and search', () => {
     expect(branch.messages.map((m) => m.text)).toEqual(['first', 'reply one', 'second, but different'])
     expect(branch.messages[2]!.images).toEqual([{ id: 'img2', name: 'sky.png', mime: 'image/png', bytes: 10 }])
     expect(api.store.get(src)!.messages.map((m) => m.text)).toEqual(['first', 'reply one', 'second', 'reply two'])
+  })
+
+  it('a branch from an edited message sends the original text files again', async () => {
+    const src = api.store.getConversations().activeId!
+    const notes = { name: 'notes.md', text: 'ship Friday' }
+    api.store.setMessages(src, [{ id: 'u1', role: 'user', text: '', files: [notes] }, { id: 'a1', role: 'assistant', text: 'ok' }])
+    api.store.setConfig({ model: 'qwen' })
+    let sentBody: Record<string, unknown> | null = null
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return new Response('data: {"type":"chat.end","result":{}}\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    }))
+    // Blank text is fine: the file alone is the message.
+    const res = await send(`/api/chats/${src}/branch`, 'POST', { messageId: 'u1', text: '' })
+    expect(res.status).toBe(202)
+    const { id } = await res.json() as { id: string }
+    await waitFor(() => expect(sentBody).not.toBeNull())
+    expect(api.store.get(id)!.messages[0]!.files).toEqual([notes])
+    expect(String(sentBody!.input)).toMatch(/^<file name="notes\.md">\nship Friday\n<\/file>/)
   })
 
   it('refuses to branch from a reply, or with nothing to send', async () => {
@@ -646,6 +665,35 @@ describe('turns', () => {
     expect(await bad([{ name: 'big.png', mime: 'image/png', dataUrl: `data:image/png;base64,${'A'.repeat(11 * 1024 * 1024)}` }])).toMatch(/larger than 8 MB/)
     expect(await bad('nope')).toMatch(/must be a list/)
     expect(api.store.get(id)!.messages).toHaveLength(0)
+  })
+
+  it('takes text files with a turn and keeps them on the message', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => { /* pending */ })))
+    api.store.setConfig({ model: 'qwen' })
+    const id = api.store.getConversations().activeId!
+    const res = await send(`/api/chats/${id}/turns`, 'POST', { text: '', files: [{ name: 'notes.md', text: '# Plan' }] })
+    expect(res.status).toBe(202)
+    expect(api.store.get(id)!.messages.at(-1)!.files).toEqual([{ name: 'notes.md', text: '# Plan' }])
+  })
+
+  it('refuses text files of the wrong shape, too many, or too long, before anything is kept', async () => {
+    const id = api.store.getConversations().activeId!
+    const bad = async (files: unknown): Promise<string> =>
+      ((await (await send(`/api/chats/${id}/turns`, 'POST', { text: 'x', files })).json()) as { error: string }).error
+    expect(await bad('nope')).toMatch(/must be a list/)
+    expect(await bad([{ name: 'a.txt' }])).toMatch(/needs a name and text/)
+    expect(await bad(Array(21).fill({ name: 'a.txt', text: 'x' }))).toMatch(/at most 20 files/)
+    expect(await bad([{ name: 'a.txt', text: 'x'.repeat(200_001) }])).toMatch(/longer than/)
+    expect(api.store.get(id)!.messages).toHaveLength(0)
+  })
+
+  it('takes a full set of images and text files in one request', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => { /* pending */ })))
+    api.store.setConfig({ model: 'qwen' })
+    const id = api.store.getConversations().activeId!
+    // Escaped as JSON, a quote is two bytes: the body limit must allow for it.
+    const files = [{ name: 'a.txt', text: '"'.repeat(200_000) }, { name: 'b.txt', text: '"'.repeat(200_000) }]
+    expect((await send(`/api/chats/${id}/turns`, 'POST', { text: 'x', files })).status).toBe(202)
   })
 
   it('reports what a restart would cut off', async () => {

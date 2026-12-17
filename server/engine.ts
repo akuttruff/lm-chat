@@ -16,7 +16,7 @@ import { AUTO_LOADED } from './memory.ts'
 import { Transcript, formatToolOutput, toolArgs, type ReplyMeta } from './transcript.ts'
 import { metaOf } from '../src/types.ts'
 export { formatToolOutput, toolArgs }
-import type { ImageUpload, Message, MessageImage, ModelLoadState, ReplyStats, ServerConfig } from '../src/types.ts'
+import type { ImageUpload, Message, MessageFile, MessageImage, ModelLoadState, ReplyStats, ServerConfig } from '../src/types.ts'
 
 /**
  * Runs a turn against LM Studio, server-side.
@@ -212,7 +212,7 @@ export class Engine {
   async runTurn(
     conversationId: string,
     text: string,
-    { retry = false, images = [], attachments = [] }: { retry?: boolean; images?: ImageUpload[]; attachments?: MessageImage[] } = {},
+    { retry = false, images = [], attachments = [], files = [] }: { retry?: boolean; images?: ImageUpload[]; attachments?: MessageImage[]; files?: MessageFile[] } = {},
   ): Promise<void> {
     const conv = this.store.get(conversationId)
     if (!conv) throw new Error('no such conversation')
@@ -224,7 +224,7 @@ export class Engine {
     const turn: TurnState = { controller, stalled: false }
     this.running.set(conversationId, turn)
     try {
-      await this.runClaimed(conversationId, text, { retry, uploads, attachments }, turn)
+      await this.runClaimed(conversationId, text, { retry, uploads, attachments, files }, turn)
     } catch (err) {
       // Anything that threw before the turn's own handling took over (a
       // full disk, a locked memory database) must not leave the chat
@@ -240,7 +240,7 @@ export class Engine {
   private async runClaimed(
     conversationId: string,
     text: string,
-    { retry, uploads, attachments }: { retry: boolean; uploads: ReturnType<typeof decodeUpload>[]; attachments: MessageImage[] },
+    { retry, uploads, attachments, files }: { retry: boolean; uploads: ReturnType<typeof decodeUpload>[]; attachments: MessageImage[]; files: MessageFile[] },
     turn: TurnState,
   ): Promise<void> {
     const conv = this.store.get(conversationId)!
@@ -273,6 +273,8 @@ export class Engine {
       if (uploads.length) message.images = uploads.map((u) => this.store.saveImage(conversationId, u))
       // Images already stored (a branch sending an edited message again, with the original's pictures).
       else if (attachments.length) message.images = attachments
+      // Text files travel on the message itself, so a retry or a branch sends them again.
+      if (files.length) message.files = files
       history.push(message)
     }
     // The message being sent -- on a retry, the one being sent again.

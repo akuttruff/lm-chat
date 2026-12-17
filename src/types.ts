@@ -16,6 +16,12 @@ export interface MessageImage {
 }
 
 /** An image on its way up from the browser: already resized there, as a base64 data URL. */
+/** A text file sent with a message: its name and its whole text. */
+export interface MessageFile {
+  name: string
+  text: string
+}
+
 export interface ImageUpload {
   name: string
   mime: string
@@ -29,6 +35,8 @@ export interface Message {
   text?: string
   /** User messages: the images sent with the text (which may then be empty). */
   images?: MessageImage[]
+  /** User messages: text files sent with it, given to the model in full. */
+  files?: MessageFile[]
   /** True while tokens are still arriving. */
   streaming?: boolean
   /** Assistant messages: which model answered, and how long it took. */

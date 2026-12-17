@@ -222,7 +222,7 @@ export default function App() {
         </button>
       )}
       {composer && <Composer
-        onSend={(text, images) => { void runCommand(text).then((handled) => { if (!handled) void send(text, images) }) }}
+        onSend={(text, images, files) => { void runCommand(text).then((handled) => { if (!handled) void send(text, images, files) }) }}
         disabled={busy}
         busy={busy}
         onStop={() => void stop()}

@@ -3,7 +3,8 @@ import { fitReasoning, manifestCapability, type ReasoningCapability } from './ca
 import { MEMORY_PLUGIN, type Memories } from './memory.ts'
 import { type Integration, researchIntegration, yourLinks } from './tool-policy.ts'
 import { buildHistoryPrompt, historyLimit } from './history.ts'
-import type { Conversation, Folder, Message, MessageImage, ServerConfig } from '../src/types.ts'
+import type { Conversation, Folder, Message, MessageFile, MessageImage, ServerConfig } from '../src/types.ts'
+import { fileBlock } from '../src/lib/textFiles.ts'
 
 /**
  * A turn's request to /api/v1/chat, assembled: the input as the model sees
@@ -74,9 +75,15 @@ export function stampInput(text: string, now: Date = new Date()): string {
   return text ? `${text}\n\n[Sent ${when}]` : `[Sent ${when}]`
 }
 
+/** The text the model reads for this turn: the message's files in full, then its words. */
+export function withFiles(text: string, files: MessageFile[] | undefined): string {
+  if (!files?.length) return text
+  return [...files.map(fileBlock), text].filter(Boolean).join('\n\n')
+}
+
 /** The request's `input`: plain text, or text-and-image parts when the message has images. */
-export function inputFor(readImage: Store['readImage'], text: string, images: MessageImage[] | undefined): string | Record<string, string>[] {
-  const stamped = stampInput(text)
+export function inputFor(readImage: Store['readImage'], text: string, images: MessageImage[] | undefined, files?: MessageFile[]): string | Record<string, string>[] {
+  const stamped = stampInput(withFiles(text, files))
   if (!images?.length) return stamped
   const parts: Record<string, string>[] = [{ type: 'text', content: stamped }]
   for (const img of images) {
@@ -106,7 +113,7 @@ export async function requestFor(
   // With images, the input is parts: the text, then each image as a data
   // URL (LM Studio's /api/v1/chat takes {type:'image', data_url}). Only
   // this turn carries them; the transcript names them afterwards.
-  const body: Record<string, unknown> = { model: config.model, input: inputFor(sources.readImage, text, sent.images), stream: true }
+  const body: Record<string, unknown> = { model: config.model, input: inputFor(sources.readImage, text, sent.images, sent.files), stream: true }
   const ctx = Number.parseInt(config.contextLength, 10)
   // Applied at load time: sending it every turn makes LM Studio JIT-load a new
   // model instance per message instead of reusing the loaded one.

@@ -178,6 +178,7 @@ const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriv
           role={message.role}
           text={message.text}
           images={message.images}
+          files={message.files}
           model={message.model}
           instance={message.instance}
           elapsed={message.elapsed}

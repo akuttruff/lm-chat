@@ -22,7 +22,8 @@ function messageMarkdown(m: Message): string | null {
   switch (m.role) {
     case 'user': {
       const images = (m.images ?? []).map((i) => `[image: ${i.name}]`)
-      const body = [...images, (m.text || '').trim()].filter(Boolean).join('\n\n')
+      const files = (m.files ?? []).map((f) => `[file: ${f.name}]`)
+      const body = [...images, ...files, (m.text || '').trim()].filter(Boolean).join('\n\n')
       return body ? `**You:**\n\n${body}` : null
     }
     case 'assistant': {

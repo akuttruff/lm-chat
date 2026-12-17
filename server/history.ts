@@ -1,4 +1,5 @@
 import { AUTO_LOADED } from './memory.ts'
+import { fileBlock } from '../src/lib/textFiles.ts'
 import type { ContextSummary, Message } from '../src/types.ts'
 
 /**
@@ -50,6 +51,7 @@ export function buildHistoryPrompt(
 }
 
 function replayable(m: Message): boolean {
+  if (m.role === 'user' && m.files?.length) return true
   if (m.role === 'user' || m.role === 'assistant') return Boolean((m.text || '').trim())
   // Tool results are context, not noise: a follow-up question usually
   // refers to the data a tool fetched.
@@ -60,8 +62,13 @@ function replayable(m: Message): boolean {
 
 function transcriptLine(m: Message, maxOutput = Infinity): string {
   // An image is only sent on the turn it arrived with; later turns see that
-  // it was there, by name, where the text would be.
-  if (m.role === 'user') return `User: ${[...(m.images ?? []).map((i) => `[image: ${i.name}]`), (m.text || '').trim()].filter(Boolean).join(' ')}`
+  // it was there, by name, where the text would be. A text file is replayed
+  // whole, ahead of the words, as it was sent: a follow-up question is
+  // usually about it. (Trimming cuts from the front, so the words survive.)
+  if (m.role === 'user') {
+    const words = [...(m.images ?? []).map((i) => `[image: ${i.name}]`), (m.text || '').trim()].filter(Boolean).join(' ')
+    return `User: ${[...(m.files ?? []).map(fileBlock), words].filter(Boolean).join('\n\n')}`
+  }
   if (m.role === 'assistant') return `Assistant: ${(m.text || '').trim()}`
   const label = m.failed ? `Tool ${m.name ?? 'tool'} failed` : `Tool ${m.name ?? 'tool'} returned`
   const output = (m.output || '').trim()

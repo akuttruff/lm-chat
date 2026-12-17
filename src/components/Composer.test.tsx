@@ -11,11 +11,11 @@ describe('images', () => {
     const user = userEvent.setup()
     const onSend = vi.fn()
     render(<Composer onSend={onSend} />)
-    await user.upload(screen.getByLabelText('Choose images'), pngFile())
+    await user.upload(screen.getByLabelText('Choose images or text files'), pngFile())
     expect(await screen.findByRole('img', { name: 'cat.png' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/png;base64,/))
     await user.type(screen.getByPlaceholderText(/about the image/), 'what is this')
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect(onSend).toHaveBeenCalledWith('what is this', [expect.objectContaining({ name: 'cat.png', mime: 'image/png' })])
+    expect(onSend).toHaveBeenCalledWith('what is this', [expect.objectContaining({ name: 'cat.png', mime: 'image/png' })], undefined)
     expect(screen.queryByRole('img')).not.toBeInTheDocument() // cleared with the text
   })
 
@@ -24,12 +24,12 @@ describe('images', () => {
     const onSend = vi.fn()
     render(<Composer onSend={onSend} />)
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-    await user.upload(screen.getByLabelText('Choose images'), [pngFile('a.png'), pngFile('b.png')])
+    await user.upload(screen.getByLabelText('Choose images or text files'), [pngFile('a.png'), pngFile('b.png')])
     await screen.findByRole('img', { name: 'b.png' })
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Remove a.png' }))
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect(onSend).toHaveBeenCalledWith('', [expect.objectContaining({ name: 'b.png' })])
+    expect(onSend).toHaveBeenCalledWith('', [expect.objectContaining({ name: 'b.png' })], undefined)
   })
 
   it('takes an image pasted into the message box', async () => {
@@ -67,12 +67,51 @@ describe('images', () => {
     expect(over.defaultPrevented).toBe(false)
   })
 
-  it('ignores files that are not images, and says so', async () => {
+  it('refuses a file that is neither an image nor text, and says so', async () => {
     const user = userEvent.setup()
     render(<Composer onSend={vi.fn()} />)
-    await user.upload(screen.getByLabelText('Choose images'), new File(['hi'], 'notes.txt', { type: 'text/plain' }))
+    await user.upload(screen.getByLabelText('Choose images or text files'), new File([new Uint8Array([0x25, 0xff, 0x00])], 'report.pdf', { type: 'application/pdf' }))
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByText('report.pdf')).not.toBeInTheDocument()
+  })
+})
+
+describe('text files', () => {
+  it('reads a chosen text file, shows it by name and size, and sends its text', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(<Composer onSend={onSend} />)
+    await user.upload(screen.getByLabelText('Choose images or text files'), new File(['# Plan\nShip Friday.\n'], 'notes.md', { type: 'text/markdown' }))
+    expect(await screen.findByText('notes.md')).toBeInTheDocument()
+    expect(screen.getByText('20 characters')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText(/about the file/), 'when do we ship?')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledWith('when do we ship?', undefined, [{ name: 'notes.md', text: '# Plan\nShip Friday.\n' }])
+    expect(screen.queryByText('notes.md')).not.toBeInTheDocument() // cleared with the text
+  })
+
+  it('sends a file on its own, and removes one before sending', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(<Composer onSend={onSend} />)
+    await user.upload(screen.getByLabelText('Choose images or text files'), [new File(['a'], 'a.txt', { type: 'text/plain' }), new File(['b'], 'b.txt', { type: 'text/plain' })])
+    await screen.findByText('b.txt')
+    await user.click(screen.getByRole('button', { name: 'Remove a.txt' }))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledWith('', undefined, [{ name: 'b.txt', text: 'b' }])
+  })
+
+  it('takes a text file dropped anywhere in the window, even one the browser gives no type', async () => {
+    render(<Composer onSend={vi.fn()} />)
+    const over = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent
+    Object.defineProperty(over, 'dataTransfer', { value: { items: [{ kind: 'file', type: '', getAsFile: () => null }], dropEffect: 'none' } })
+    act(() => { window.dispatchEvent(over) })
+    expect(over.defaultPrevented).toBe(true)
+    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
+    Object.defineProperty(drop, 'dataTransfer', { value: { items: [{ kind: 'file', type: '', getAsFile: () => new File(['all:'], 'Makefile') }] } })
+    act(() => { window.dispatchEvent(drop) })
+    expect(await screen.findByText('Makefile')).toBeInTheDocument()
   })
 })
 

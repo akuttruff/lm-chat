@@ -18,6 +18,7 @@ import { clearCapabilityCache, reasoningCapability, toModelConfig, withOffOption
 import { ModelLoader } from './model-load.ts'
 import { ModelMemory, TooBigError } from './lm-memory.ts'
 import { FileError, makeFile } from './files.ts'
+import { MAX_FILES_TOTAL_CHARS, fileUploads } from '../src/lib/textFiles.ts'
 import { SpeechError, Tracks, readSpeakRequest, synthesize, trackType } from './speech.ts'
 import { isVoice, speedOf } from '../src/lib/speech.ts'
 import { metaOf } from '../src/types.ts'
@@ -158,8 +159,12 @@ export function listView(s: ConversationStore): ConversationStore {
 const UNDO_MS = 30 * 60_000
 const UNDO_MAX = 300
 
-/** The largest body a request may carry: a full set of images as base64, plus room for the words. */
-const MAX_BODY_BYTES = Math.ceil(MAX_IMAGES_PER_MESSAGE * MAX_IMAGE_BYTES * 4 / 3) + 1024 * 1024
+/**
+ * The largest body a request may carry: a full set of images as base64, a
+ * full set of text files (a character can take up to 6 bytes as JSON, as
+ * an escape), plus room for the words.
+ */
+const MAX_BODY_BYTES = Math.ceil(MAX_IMAGES_PER_MESSAGE * MAX_IMAGE_BYTES * 4 / 3) + MAX_FILES_TOTAL_CHARS * 6 + 1024 * 1024
 
 export function readBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -727,12 +732,13 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
         void readBody(req).then((body) => {
           const text = String((body as { text?: unknown }).text ?? '').trim()
           const images = imageUploads((body as { images?: unknown }).images)
-          // An image alone is a message ("what is this?" goes without saying).
-          if (!text && !images.length) return json(res, 400, { error: 'text is required' })
+          const files = fileUploads((body as { files?: unknown }).files)
+          // An image or a file alone is a message ("what is this?" goes without saying).
+          if (!text && !images.length && !files.length) return json(res, 400, { error: 'text is required' })
           if (engine.isRunning(id)) return json(res, 409, { error: 'a reply is already in flight' })
           // Kick it off and answer at once: the turn outlives this request,
           // so a client that disappears no longer kills the generation.
-          void engine.runTurn(id, text, { images }).catch((err: Error) => {
+          void engine.runTurn(id, text, { images, files }).catch((err: Error) => {
             console.log(`[engine] turn failed: ${err.message}`)
           })
           return json(res, 202, { ok: true })
@@ -749,10 +755,10 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
           const source = store.get(id)!
           const original = source.messages.find((m) => String(m.id) === messageId)
           if (!original || original.role !== 'user') return json(res, 400, { error: 'only a message you sent can be edited' })
-          if (!text && !original.images?.length) return json(res, 400, { error: 'text is required' })
+          if (!text && !original.images?.length && !original.files?.length) return json(res, 400, { error: 'text is required' })
           const conv = store.branch(id, messageId)
           bus.send({ type: 'created', payload: { conversation: conv, activeId: store.getConversations().activeId } })
-          void engine.runTurn(conv.id, text, { attachments: original.images ?? [] }).catch((err: Error) => {
+          void engine.runTurn(conv.id, text, { attachments: original.images ?? [], files: original.files ?? [] }).catch((err: Error) => {
             console.log(`[engine] branch turn failed: ${err.message}`)
           })
           return json(res, 202, { ok: true, id: conv.id })
