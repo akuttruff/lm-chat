@@ -74,7 +74,7 @@ describe('chat PATCH takes only settable fields', () => {
 
   it('answers an oversized body with a 400 instead of dropping the connection', async () => {
     const created = await (await send('/api/chats', 'POST')).json() as { id: string }
-    const huge = 'x'.repeat(66 * 1024 * 1024)
+    const huge = 'x'.repeat(216 * 1024 * 1024)
     const res = await send('/api/chats/' + created.id, 'PATCH', { name: huge })
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: string }).error).toMatch(/too large/)
@@ -642,7 +642,7 @@ describe('turns', () => {
     const bad = async (images: unknown): Promise<string> =>
       ((await (await send(`/api/chats/${id}/turns`, 'POST', { text: 'x', images })).json()) as { error: string }).error
     expect(await bad([{ name: 'a.svg', mime: 'image/svg+xml', dataUrl: 'data:image/svg+xml;base64,AAAA' }])).toMatch(/not a supported type/)
-    expect(await bad(Array(7).fill({ name: 'a.png', mime: 'image/png', dataUrl: png }))).toMatch(/at most 6/)
+    expect(await bad(Array(21).fill({ name: 'a.png', mime: 'image/png', dataUrl: png }))).toMatch(/at most 20/)
     expect(await bad([{ name: 'big.png', mime: 'image/png', dataUrl: `data:image/png;base64,${'A'.repeat(11 * 1024 * 1024)}` }])).toMatch(/larger than 8 MB/)
     expect(await bad('nope')).toMatch(/must be a list/)
     expect(api.store.get(id)!.messages).toHaveLength(0)

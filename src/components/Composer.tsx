@@ -32,7 +32,7 @@ interface ComposerProps {
 }
 
 /** As many as the server takes per message (see api.ts). */
-const MAX_ATTACHMENTS = 6
+const MAX_ATTACHMENTS = 20
 
 export default function Composer({
   onSend, disabled, busy, onStop, reasoningLabel, onOpenReasoning, temporaryOn = false, onToggleTemporary,

@@ -24,7 +24,7 @@ import { metaOf } from '../src/types.ts'
 import type { Conversation, ConversationStore, Folder, ImageUpload, ServerConfig } from '../src/types.ts'
 
 /** How much a message may carry: enough for a few photos, not a gallery. */
-const MAX_IMAGES_PER_MESSAGE = 6
+const MAX_IMAGES_PER_MESSAGE = 20
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 const IMAGE_MIMES = new Set(Object.values(MIME_BY_EXT))
 
