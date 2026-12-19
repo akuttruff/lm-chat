@@ -1134,6 +1134,8 @@ html, body, #root {
 }
 .code-save:hover, .code-save:focus-visible { opacity: 1; color: var(--paper); }
 .md a { color: var(--moss); }
+/* An address in your own message, on the moss bubble: underlined, in the bubble's own color. */
+.msg.user .bubble a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .md blockquote {
   margin: 0 0 10px;
   padding-left: 10px;

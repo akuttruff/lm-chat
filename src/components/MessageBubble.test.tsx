@@ -35,6 +35,14 @@ describe('MessageBubble', () => {
     expect(screen.queryByRole('button', { name: /to writing/ })).not.toBeInTheDocument()
   })
 
+  it('links the addresses in your own message, opening them in a new tab', () => {
+    render(<MessageBubble role="user" text="is https://example.com/a good?" />)
+    const link = screen.getByRole('link', { name: 'https://example.com/a' })
+    expect(link).toHaveAttribute('href', 'https://example.com/a')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByText(/good\?/)).toBeInTheDocument()
+  })
+
   it('renders assistant markdown as real elements', async () => {
     render(<MessageBubble role="assistant" text={'**bold** and `code`'} model="m" elapsed="1" />)
     expect((await screen.findByText('bold')).tagName).toBe('STRONG')

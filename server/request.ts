@@ -51,6 +51,18 @@ export const DATE_NOTE =
   'and when filling date parameters for tools.'
 
 /**
+ * How to write a link. Left to itself the model names a site bare
+ * ("see oregonlegislature.gov"), which the page can't tell from a file name,
+ * so it isn't linked. A deep address written from memory is often wrong, so
+ * one goes only where the model read it or was given it.
+ */
+export const LINKS_NOTE =
+  'When you point the user to a website or page, write it as a Markdown link with its full address, such as ' +
+  '[Oregon State Legislature](https://www.oregonlegislature.gov), never a bare name like oregonlegislature.gov. ' +
+  'Link a specific page only when you read its address in a tool result or the user gave it to you; otherwise ' +
+  "link the site's home page. Do not put addresses in code formatting."
+
+/**
  * How to hand the user a file: the page shows a fence named as a file as
  * one they can save, and the server makes the formats a model can't write
  * (server/files.ts). Fixed text, so it costs the prompt cache nothing.
@@ -163,7 +175,7 @@ export async function requestFor(
   // The date and files notes go first and never change, so they cost the
   // prompt cache nothing; the stamp it refers to rides on each message (see
   // stampInput).
-  const systemPrompt = [DATE_NOTE, FILES_NOTE, config.systemPrompt.trim(), memory?.block].filter(Boolean).join('\n\n')
+  const systemPrompt = [DATE_NOTE, LINKS_NOTE, FILES_NOTE, config.systemPrompt.trim(), memory?.block].filter(Boolean).join('\n\n')
   const prompt = buildHistoryPrompt(systemPrompt, history, limit, conv.summary)
   if (prompt) body.system_prompt = prompt
   return { body, cap, memory }

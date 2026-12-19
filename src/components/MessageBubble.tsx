@@ -6,6 +6,7 @@ import SpeakButton, { SpeechPlayer } from './SpeakButton'
 import CopyButton from './CopyButton'
 import SaveButton from './SaveButton'
 import ReaderView from './ReaderView'
+import LinkedText from './LinkedText'
 
 const MarkdownText = lazy(() => import('./MarkdownText'))
 
@@ -117,8 +118,9 @@ function MessageBubble({
           // long reply on every token is quadratic in its length, and it is
           // what made a large conversation stutter. Half-written markdown
           // renders badly anyway -- unclosed fences, partial tables -- so
-          // formatting once the reply settles also looks better.
-          text
+          // formatting once the reply settles also looks better. Your own
+          // words aren't Markdown, but their addresses are links.
+          role === 'user' && text ? <LinkedText text={text} /> : text
         )}
         {streaming && <span className="cursor" />}
       </div>

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { fenceFile, isWholePage, saveFile } from '../lib/export'
 import CopyButton from './CopyButton'
 import FileCard from './FileCard'
+import { loneUrl } from '../lib/links'
 
 /**
  * Split into its own chunk (see MessageBubble): the markdown parser is a
@@ -13,7 +14,29 @@ import FileCard from './FileCard'
  * reply is on screen -- the app shell can paint first.
  */
 export default function MarkdownText({ text }: { text: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock, img: ImageLink }}>{text}</Markdown>
+  return <Markdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock, img: ImageLink, a: Link, code: InlineCode }}>{text}</Markdown>
+}
+
+/**
+ * A link in a reply, opened in a new tab: on the phone the app is the only
+ * window, and following a link in place would leave the chat. The address
+ * shows on hover. react-markdown has already refused javascript: and other
+ * unsafe schemes.
+ */
+function Link({ href, children }: { href?: string; children?: ReactNode }) {
+  if (!href) return <>{children}</>
+  return <a href={href} target="_blank" rel="noopener noreferrer nofollow" title={href}>{children}</a>
+}
+
+/**
+ * Code, which a model often puts an address in: `https://example.com/docs`.
+ * Inline code that is only an address becomes a link, still set as code. A
+ * fenced block's text ends in a line break, so it is left as it is.
+ */
+function InlineCode({ children, className }: { children?: ReactNode; className?: string }) {
+  const href = !className && typeof children === 'string' && !children.includes('\n') ? loneUrl(children) : null
+  const code = <code className={className}>{children}</code>
+  return href ? <a href={href} target="_blank" rel="noopener noreferrer nofollow" title={href}>{code}</a> : code
 }
 
 /**
