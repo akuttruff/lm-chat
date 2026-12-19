@@ -10,6 +10,10 @@ import type { ReplyStats } from '../src/types.ts'
  * whole reply, arrived as text), so the engine finds such calls here, hides
  * them from the reply, runs them itself (plugin-tools.ts) and has the model
  * carry on. The same fix lives in Orrery's server/model.ts.
+ *
+ * It also writes a JSON call between [TOOL_CALL] and [END_TOOL_CALL]
+ * (2026-12-17: two read_page calls, the whole reply, in a writing chat), a
+ * form LM Studio doesn't read at all; those are found the same way.
  */
 
 export interface LeakedCall {
@@ -17,8 +21,12 @@ export interface LeakedCall {
   args: Record<string, unknown>
 }
 
-const CALL_OPEN = '<tool_call>'
-const CALL_CLOSE = '</tool_call>'
+/** The ways a call written as text is opened and closed. */
+const MARKERS: ReadonlyArray<readonly [open: string, close: string]> = [
+  ['<tool_call>', '</tool_call>'],
+  ['[TOOL_CALL]', '[END_TOOL_CALL]'],
+]
+const CALL_PATTERN = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)|\[TOOL_CALL\]([\s\S]*?)(?:\[END_TOOL_CALL\]|$)/g
 
 /** A parameter's text as a value: JSON when it reads as JSON (a number, true, a list), the text otherwise. */
 function paramValue(raw: string): unknown {
@@ -32,8 +40,8 @@ function paramValue(raw: string): unknown {
 /** The tool calls written into a reply as text, in order. */
 export function leakedToolCalls(text: string): LeakedCall[] {
   const calls: LeakedCall[] = []
-  for (const m of text.matchAll(/<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g)) {
-    const body = m[1]!.trim()
+  for (const m of text.matchAll(CALL_PATTERN)) {
+    const body = (m[1] ?? m[2]!).trim()
     const fn = body.match(/^<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)/)
     if (fn) {
       const args: Record<string, unknown> = {}
@@ -60,17 +68,21 @@ export function visibleText(text: string, done: boolean): string {
   let out = ''
   let i = 0
   for (;;) {
-    const open = text.indexOf(CALL_OPEN, i)
-    if (open < 0) break
-    out += text.slice(i, open)
-    const close = text.indexOf(CALL_CLOSE, open)
-    if (close < 0) return out
-    i = close + CALL_CLOSE.length
+    let next: { at: number; close: string } | null = null
+    for (const [open, close] of MARKERS) {
+      const at = text.indexOf(open, i)
+      if (at >= 0 && (!next || at < next.at)) next = { at, close }
+    }
+    if (!next) break
+    out += text.slice(i, next.at)
+    const end = text.indexOf(next.close, next.at)
+    if (end < 0) return out
+    i = end + next.close.length
   }
   const rest = text.slice(i)
   if (done) return out + rest
-  for (let k = Math.min(rest.length, CALL_OPEN.length - 1); k > 0; k--) {
-    if (CALL_OPEN.startsWith(rest.slice(-k))) return out + rest.slice(0, -k)
+  for (let k = Math.min(rest.length, Math.max(...MARKERS.map(([open]) => open.length)) - 1); k > 0; k--) {
+    if (MARKERS.some(([open]) => open.startsWith(rest.slice(-k)))) return out + rest.slice(0, -k)
   }
   return out + rest
 }

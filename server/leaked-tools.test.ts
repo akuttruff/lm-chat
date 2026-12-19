@@ -4,6 +4,9 @@ import { continuationInput, leakedToolCalls, mergeStats, toolResultText, visible
 /** What qwen4-35b-a3b sent on 2026-12-10, the whole reply, which LM Studio let through as text. */
 export const LEAKED_RESEARCH = '<tool_call>\n<function=research>\n<parameter=query>\nmajor mathematics breakthroughs 2025 2026\n</parameter>\n<parameter=queries>\n["mathematics breakthrough 2025 new proof theorem", "recent math results 2026 millennium prize progress"]\n</parameter>\n<parameter=fetch_count>\n4\n</parameter>\n</function>\n</tool_call>'
 
+/** What qwen4-35b-a3b sent on 2026-12-17 in a writing chat, the whole reply. */
+const LEAKED_BRACKETS = '[TOOL_CALL]\n{"name": "read_page", "arguments": {"page_id": 1}}\n[END_TOOL_CALL]\n\n[TOOL_CALL]\n{"name": "read_page", "arguments": {"page_id": 3}}\n[END_TOOL_CALL]'
+
 describe('leakedToolCalls', () => {
   it('reads Qwen\'s XML calls, lists and numbers included, and JSON calls', () => {
     expect(leakedToolCalls(LEAKED_RESEARCH)).toEqual([{
@@ -13,6 +16,13 @@ describe('leakedToolCalls', () => {
     expect(leakedToolCalls('Saving.<tool_call>{"name": "remember", "arguments": "{\\"text\\": \\"likes tea\\"}"}</tool_call>')).toEqual([{ name: 'remember', args: { text: 'likes tea' } }])
     expect(leakedToolCalls('No calls here.')).toEqual([])
   })
+
+  it('reads JSON calls between [TOOL_CALL] and [END_TOOL_CALL]', () => {
+    expect(leakedToolCalls(LEAKED_BRACKETS)).toEqual([
+      { name: 'read_page', args: { page_id: 1 } },
+      { name: 'read_page', args: { page_id: 3 } },
+    ])
+  })
 })
 
 describe('visibleText', () => {
@@ -21,6 +31,9 @@ describe('visibleText', () => {
     expect(visibleText('Looking.<tool_ca', false)).toBe('Looking.')
     expect(visibleText('Looking.<tool_ca', true)).toBe('Looking.<tool_ca')
     expect(visibleText(`A.${LEAKED_RESEARCH}B.`, false)).toBe('A.B.')
+    expect(visibleText(LEAKED_BRACKETS, true)).toBe('\n\n')
+    expect(visibleText('Reading.[TOOL_C', false)).toBe('Reading.')
+    expect(visibleText('A list [1] stays.', false)).toBe('A list [1] stays.')
   })
 })
 
