@@ -14,6 +14,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # package.json takes writing-mcp from a folder beside this project, as on the Mac.
+      - name: Build writing-mcp beside the project
+        run: |
+          git clone --depth 1 https://github.com/akuttruff/writing-mcp.git ../../writing-mcp
+          cd ../../writing-mcp && npm ci && npm run build
       - run: npm ci
       - run: npm run check
       - run: npm run build
