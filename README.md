@@ -54,13 +54,17 @@ npm run screenshots                                # another; needs Google Chrom
 - **Memories.** What the model has learned about you, kept in a file you
   can read and edit, and offered to each chat or left out of it.
 - **Read aloud.** Each reply can be spoken by a local voice model.
-- **A writing archive for typed pages.** Turn on a chat's pen button, send
-  photos of pages from your typewriter, and tap **Save to writing**. A
-  local vision model transcribes them in the background, and the chat can
+- **A writing archive for typed pages.** Turn on a chat's pen button,
+  attach photos of pages from your typewriter, and tap **Save to writing**
+  above the message box: they're saved at once, and each thumbnail shows
+  its page number before you send. The model is told those page numbers
+  with your message. (A photo sent without saving can be saved later from
+  under it.) A local vision model transcribes them in the background, and
+  the chat can
   then search, read and quote your pages, file them into pieces in order,
   and fix a misread line. While the pen is on, the chat has the writing
   tools only: no web research and no memory, so it works from your pages.
-  The archive is the writing-mcp server (`~/Code/writing-mcp`).
+  The archive is the [writing-mcp](https://github.com/akuttruff/writing-mcp) server.
 - **Images and text files with a message.** Attach up to 20 images and
   20 text files to a message: pick them with the paperclip, paste them, or
   drop them anywhere in the window. Images go to a vision model, scaled down
@@ -109,7 +113,7 @@ among them.
 | Chatting | Node 24 or newer, and a model server with a chat model (below) |
 | Web research | The [minimal-mcp-deep-research](https://github.com/akuttruff/minimal-mcp-deep-research) server registered with the model server as `deep-research`, with a [Brave Search API](https://brave.com/search/api/) or [Tavily](https://tavily.com) key in its `env`, and the model server's authentication on |
 | Memories | The [lm-memory-mcp](https://github.com/akuttruff/lm-memory-mcp) server registered the same way, as `lm-chat-memory`; the model uses it to remember and forget |
-| The writing archive | The writing-mcp server (`~/Code/writing-mcp`) registered the same way, as `writing`, built in `../../writing-mcp` beside this project (`npm run deploy` builds it); and a vision model in LM Studio |
+| The writing archive | The [writing-mcp](https://github.com/akuttruff/writing-mcp) server registered the same way, as `writing`, built in `../../writing-mcp` beside this project (`npm run deploy` builds it); and a vision model in LM Studio |
 | Reading replies aloud | A local speech server (below) |
 | Opening it on your phone | [Tailscale](https://tailscale.com) on both devices, with Tailscale Serve in front of LM Chat (see *Development*) |
 

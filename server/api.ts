@@ -5,7 +5,7 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { Bus } from './bus.ts'
-import { Engine, newEngineState } from './engine.ts'
+import { Engine, decodeUpload, newEngineState } from './engine.ts'
 import { PluginTools } from './plugin-tools.ts'
 import type { EngineState } from './engine.ts'
 import { MIME_BY_EXT, Store } from './store.ts'
@@ -23,7 +23,7 @@ import { MAX_FILES_TOTAL_CHARS, fileUploads } from '../src/lib/textFiles.ts'
 import { SpeechError, Tracks, readSpeakRequest, synthesize, trackType } from './speech.ts'
 import { isVoice, speedOf } from '../src/lib/speech.ts'
 import { metaOf } from '../src/types.ts'
-import type { Conversation, ConversationStore, Folder, ImageUpload, ServerConfig } from '../src/types.ts'
+import type { Conversation, ConversationStore, Folder, ImageUpload, MessageImage, ServerConfig } from '../src/types.ts'
 
 /** How much a message may carry: enough for a few photos, not a gallery. */
 const MAX_IMAGES_PER_MESSAGE = 20
@@ -163,6 +163,25 @@ const UNDO_MS = 30 * 60_000
 const UNDO_MAX = 300
 
 /**
+ * Photos already saved to the writing archive from the composer, sent with
+ * a message by id: each must still be stored here, and its page number is
+ * looked up again rather than taken from the client.
+ */
+function savedImagesWith(store: Store, writing: WritingArchive): (raw: unknown) => MessageImage[] {
+  return (raw) => {
+    if (raw == null) return []
+    if (!Array.isArray(raw)) throw new Error('saved must be a list')
+    return raw.map((item, i): MessageImage => {
+      const { id, name } = (item ?? {}) as { id?: unknown; name?: unknown }
+      const found = typeof id === 'string' ? store.readImage(id) : undefined
+      if (!found) throw new Error(`saved image ${i + 1} is no longer here; attach it again`)
+      const page = writing.save([id as string])[0]!.id
+      return { id: id as string, name: typeof name === 'string' && name ? name.slice(0, 200) : 'page', mime: found.mime, bytes: found.bytes.length, page }
+    })
+  }
+}
+
+/**
  * The largest body a request may carry: a full set of images as base64, a
  * full set of text files (a character can take up to 6 bytes as JSON, as
  * an escape), plus room for the words.
@@ -248,6 +267,7 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
   const engine = new Engine(store, bus, undefined, state.engine, memories, models, tools.run)
   const writing = state.writing ??= new WritingArchive({ store, slots: engine.slots, capabilities: reasoningCapability }, options.writingDb)
   writing.start()
+  const savedImages = savedImagesWith(store, writing)
   // Which models LM Studio holds in memory, for ejecting and loading them from Settings.
   const memory = new ModelMemory(() => {
     const c = store.getConfig()
@@ -605,6 +625,22 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
     }
 
     // --- writing archive ------------------------------------------------
+    // Photos attached in the composer, saved as pages now, before the
+    // message is sent: the answer's page numbers are the confirmation. The
+    // message then sends them by id (`saved` on /turns).
+    if (url === '/api/writing/scans' && method === 'POST') {
+      void readBody(req).then((body) => {
+        const { chatId, images: raw } = (body ?? {}) as { chatId?: unknown; images?: unknown }
+        const conv = typeof chatId === 'string' ? store.get(chatId) : undefined
+        if (!conv) return json(res, 400, { error: 'No such chat.' })
+        const uploads = imageUploads(raw).map(decodeUpload)
+        if (!uploads.length) return json(res, 400, { error: 'There are no photos to save.' })
+        const stored = uploads.map((u) => store.saveImage(conv.id, u))
+        const pages = writing.save(stored.map((img) => img.id))
+        return json(res, 200, { saved: stored.map((img, i) => ({ ...img, page: pages[i]!.id })) })
+      }).catch((err: Error) => json(res, 400, { error: err.message }))
+      return undefined
+    }
     // Save a message's photos as pages of the writing archive, to be
     // transcribed in the background (server/writing.ts).
     if (url === '/api/writing/pages' && method === 'POST') {
@@ -612,8 +648,17 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
         const { chatId, messageId } = (body ?? {}) as { chatId?: unknown; messageId?: unknown }
         const conv = typeof chatId === 'string' ? store.get(chatId) : undefined
         const message = conv?.messages.find((m) => String(m.id) === String(messageId))
-        if (!message?.images?.length) return json(res, 400, { error: 'That message has no photos to save.' })
-        return json(res, 200, { pages: writing.save(message.images.map((i) => i.id)) })
+        if (!conv || !message?.images?.length) return json(res, 400, { error: 'That message has no photos to save.' })
+        const pages = writing.save(message.images.map((i) => i.id))
+        // Each photo's page number goes on the message too, so the bubble
+        // shows it and later turns tell the model which page it is. Not
+        // mid-reply: the turn would write its own copy of the thread over it.
+        if (!engine.isRunning(conv.id)) {
+          const images = message.images.map((img, i) => (pages[i] ? { ...img, page: pages[i].id } : img))
+          store.setMessages(conv.id, conv.messages.map((m) => (m === message ? { ...m, images } : m)), { touch: false })
+          engine.refreshThread(conv.id)
+        }
+        return json(res, 200, { pages })
       }).catch((err: Error) => json(res, 400, { error: err.message }))
       return undefined
     }
@@ -754,12 +799,14 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
           const text = String((body as { text?: unknown }).text ?? '').trim()
           const images = imageUploads((body as { images?: unknown }).images)
           const files = fileUploads((body as { files?: unknown }).files)
+          const saved = savedImages((body as { saved?: unknown }).saved)
+          if (images.length + saved.length > MAX_IMAGES_PER_MESSAGE) throw new Error(`at most ${MAX_IMAGES_PER_MESSAGE} images per message`)
           // An image or a file alone is a message ("what is this?" goes without saying).
-          if (!text && !images.length && !files.length) return json(res, 400, { error: 'text is required' })
+          if (!text && !images.length && !saved.length && !files.length) return json(res, 400, { error: 'text is required' })
           if (engine.isRunning(id)) return json(res, 409, { error: 'a reply is already in flight' })
           // Kick it off and answer at once: the turn outlives this request,
           // so a client that disappears no longer kills the generation.
-          void engine.runTurn(id, text, { images, files }).catch((err: Error) => {
+          void engine.runTurn(id, text, { images, files, attachments: saved }).catch((err: Error) => {
             console.log(`[engine] turn failed: ${err.message}`)
           })
           return json(res, 202, { ok: true })

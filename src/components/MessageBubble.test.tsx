@@ -28,6 +28,13 @@ describe('MessageBubble', () => {
     expect(await screen.findByRole('button', { name: 'Save 2 pages to writing' })).toBeEnabled()
   })
 
+  it('names the pages its photos were saved as, in place of the button', () => {
+    const images = [{ id: 'img1', name: 'a.png', mime: 'image/png', bytes: 10, page: 12 }, { id: 'img2', name: 'b.png', mime: 'image/png', bytes: 10, page: 13 }]
+    render(<MessageBubble id="u1" role="user" text="" images={images} onSaveToWriting={vi.fn()} />)
+    expect(screen.getByText('Pages 12 and 13 of writing')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /to writing/ })).not.toBeInTheDocument()
+  })
+
   it('renders assistant markdown as real elements', async () => {
     render(<MessageBubble role="assistant" text={'**bold** and `code`'} model="m" elapsed="1" />)
     expect((await screen.findByText('bold')).tagName).toBe('STRONG')

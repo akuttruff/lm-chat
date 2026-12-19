@@ -1554,6 +1554,21 @@ describe('images on a turn', () => {
     expect(String(body.system_prompt)).toContain('User: [image: cat.png] look')
   })
 
+  it('sends photos saved to writing before the message, with new ones, and tells the model their pages', async () => {
+    const f = streams([evt({ type: 'message.delta', content: 'ok' }), evt({ type: 'chat.end', result: {} })])
+    vi.stubGlobal('fetch', f)
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    const a = { ...store.saveImage(convId, { name: 'a.png', mime: 'image/png', bytes }), page: 12 }
+    const b = { ...store.saveImage(convId, { name: 'b.png', mime: 'image/png', bytes }), page: 13 }
+    await engine.runTurn(convId, 'pages 1 and 2', { attachments: [a, b], images: [{ name: 'c.png', mime: 'image/png', dataUrl: png }] })
+    expect(messages()[0]!.images!.map((i) => [i.name, i.page])).toEqual([['a.png', 12], ['b.png', 13], ['c.png', undefined]])
+    const input = bodyOf(f).input as { type: string; content?: string }[]
+    expect(input.filter((p) => p.type === 'image')).toHaveLength(3)
+    expect(input[0]!.content).toMatch(/^pages 1 and 2\n\n\[These photos were saved to the writing archive as pages 12 and 13\. Their transcripts are made in the background/)
+    const later = await turn('and now?')
+    expect(String(later.system_prompt)).toContain('User: [image: a.png, writing page 12] [image: b.png, writing page 13] [image: c.png] pages 1 and 2')
+  })
+
   it('a retry sends the image again from what was saved', async () => {
     await turn('look', { images: [{ name: 'cat.png', mime: 'image/png', dataUrl: png }] })
     const body = await turn('', { retry: true })

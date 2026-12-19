@@ -27,7 +27,7 @@ export default function App() {
   const server = useServerState();
   const {
     conversations, activeId, active, loadingActive, config, status, startedAt, busy, working,
-    send, stop, retry, compact, branch, search, newChat, openChat, deleteChat, deleteChats, restoreChat, renameChat, setReasoning, setMemory, setWriting, saveToWriting,
+    send, stop, retry, compact, branch, search, newChat, openChat, deleteChat, deleteChats, restoreChat, renameChat, setReasoning, setMemory, setWriting, saveToWriting, saveScans,
     setMemorySelection, setStarred, setFolder, setTemporary, folders, createFolder, updateFolder, deleteFolder, restoreFolder,
     saveConfig, modelLoad, loadModel,
   } = server;
@@ -233,7 +233,7 @@ export default function App() {
         </button>
       )}
       {composer && <Composer
-        onSend={(text, images, files) => { void runCommand(text).then((handled) => { if (!handled) void send(text, images, files) }) }}
+        onSend={(text, images, files, saved) => { void runCommand(text).then((handled) => { if (!handled) void send(text, images, files, saved) }) }}
         disabled={busy}
         busy={busy}
         onStop={() => void stop()}
@@ -246,6 +246,7 @@ export default function App() {
         memoryOn={memoryOn}
         onToggleMemory={active ? () => void setMemory(!memoryOn) : undefined}
         writingOn={writingOn}
+        onSaveImages={writingOn ? saveScans : undefined}
         onToggleWriting={active ? () => void setWriting(!writingOn) : undefined}
         onPickMemories={active ? () => setMemoriesOpen('select') : undefined}
         onCopyChat={active ? () => {

@@ -66,7 +66,7 @@ function transcriptLine(m: Message, maxOutput = Infinity): string {
   // whole, ahead of the words, as it was sent: a follow-up question is
   // usually about it. (Trimming cuts from the front, so the words survive.)
   if (m.role === 'user') {
-    const words = [...(m.images ?? []).map((i) => `[image: ${i.name}]`), (m.text || '').trim()].filter(Boolean).join(' ')
+    const words = [...(m.images ?? []).map((i) => `[image: ${i.name}${i.page != null ? `, writing page ${i.page}` : ''}]`), (m.text || '').trim()].filter(Boolean).join(' ')
     return `User: ${[...(m.files ?? []).map(fileBlock), words].filter(Boolean).join('\n\n')}`
   }
   if (m.role === 'assistant') return `Assistant: ${(m.text || '').trim()}`

@@ -1,12 +1,19 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { ArrowUp, Brain, Copy, Download, Ellipsis, FileText, Folder, Gauge, Ghost, ListChecks, PanelBottomClose, Paperclip, PenLine, Square, Trash2, X } from 'lucide-react'
+import { ArrowUp, Brain, Check, Copy, Download, Ellipsis, FileText, Folder, Gauge, Ghost, ListChecks, PanelBottomClose, Paperclip, PenLine, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ACCEPTED, prepareImage } from '../lib/images'
 import { MAX_FILES_PER_MESSAGE, MAX_FILES_TOTAL_CHARS, TEXT_ACCEPT, carriesFiles, charCount, filesIn, readTextFile } from '../lib/textFiles'
-import type { ImageUpload, MessageFile } from '../types.ts'
+import type { ImageUpload, MessageFile, MessageImage } from '../types.ts'
 
 interface ComposerProps {
-  onSend: (text: string, images?: ImageUpload[], files?: MessageFile[]) => void
+  /** `saved`: photos already saved to the writing archive (onSaveImages), sent by id; only passed when there are some. */
+  onSend: (text: string, images?: ImageUpload[], files?: MessageFile[], saved?: MessageImage[]) => void
+  /**
+   * Save attached photos as pages of the writing archive now, before
+   * sending; resolves to them as stored, with their page numbers. Given
+   * only in a chat with the pen on.
+   */
+  onSaveImages?: (images: ImageUpload[]) => Promise<MessageImage[]>
   disabled?: boolean
   busy?: boolean
   onStop?: () => void
@@ -35,13 +42,22 @@ interface ComposerProps {
   onCollapse?: () => void
 }
 
+/** An attached photo; once saved to the writing archive, as stored there, with its page. */
+type Attached = ImageUpload & { saved?: MessageImage }
+
+/** "page 12", "pages 12 and 13", "pages 12, 13 and 14". */
+function pageList(pages: number[]): string {
+  if (pages.length === 1) return `page ${pages[0]}`
+  return `pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`
+}
+
 /** As many images as the server takes per message (see api.ts). */
 const MAX_ATTACHMENTS = 20
 const isImage = (type: string): boolean => ACCEPTED.includes(type)
 
 export default function Composer({
   onSend, disabled, busy, onStop, reasoningLabel, onOpenReasoning, temporaryOn = false, onToggleTemporary,
-  memoryOn = false, onToggleMemory, writingOn = false, onToggleWriting, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
+  memoryOn = false, onToggleMemory, writingOn = false, onToggleWriting, onSaveImages, onPickMemories, folderLabel, onOpenFolderPicker, onDeleteChat, onCopyChat, onDownloadChat, onCollapse,
 }: ComposerProps) {
   // The overflow menu at the end of the chip row: the actions you reach for
   // now and then (memories, temporary, export) live there, so the row stays
@@ -62,9 +78,30 @@ export default function Composer({
   const [text, setText] = useState('')
   // Images waiting to go with the next message: picked, pasted or dropped,
   // already scaled down (see prepareImage), shown as thumbnails until sent.
-  const [images, setImages] = useState<ImageUpload[]>([])
+  const [images, setImages] = useState<Attached[]>([])
   // Text files waiting likewise, already read: their text goes with the message.
   const [files, setFiles] = useState<MessageFile[]>([])
+  // Saving attached photos to the writing archive, before the message goes.
+  const [savingPages, setSavingPages] = useState(false)
+  const unsaved = images.filter((img) => !img.saved)
+  const savedPages = images.flatMap((img) => (img.saved?.page != null ? [img.saved.page] : []))
+
+  const saveToWriting = async (): Promise<void> => {
+    if (!onSaveImages || !unsaved.length) return
+    setSavingPages(true)
+    try {
+      const stored = await onSaveImages(unsaved.map(({ name, mime, dataUrl }) => ({ name, mime, dataUrl })))
+      // Matched back by position among the unsaved; a photo removed meanwhile just drops out.
+      const byUpload = new Map(unsaved.map((img, i) => [img, stored[i]]))
+      setImages((prev) => prev.map((img) => (byUpload.get(img) ? { ...img, saved: byUpload.get(img) } : img)))
+      const pages = stored.flatMap((s) => (s.page != null ? [s.page] : []))
+      toast.success(`Saved to writing as ${pageList(pages)}`)
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setSavingPages(false)
+    }
+  }
   const [preparing, setPreparing] = useState(false)
   // A file is being dragged over the window: the composer lights up as the target.
   const [dragging, setDragging] = useState(false)
@@ -156,8 +193,12 @@ export default function Composer({
   const handleSubmit = (e: React.FormEvent | React.KeyboardEvent) => {
     e.preventDefault()
     const trimmed = text.trim()
-    if ((!trimmed && !images.length && !files.length) || disabled || preparing) return
-    onSend(trimmed, images.length ? images : undefined, files.length ? files : undefined)
+    if ((!trimmed && !images.length && !files.length) || disabled || preparing || savingPages) return
+    const sendImages = unsaved.length ? unsaved.map(({ name, mime, dataUrl }) => ({ name, mime, dataUrl })) : undefined
+    const sendFiles = files.length ? files : undefined
+    const saved = images.flatMap((img) => (img.saved ? [img.saved] : []))
+    if (saved.length) onSend(trimmed, sendImages, sendFiles, saved)
+    else onSend(trimmed, sendImages, sendFiles)
     setText('')
     setImages([])
     setFiles([])
@@ -180,7 +221,7 @@ export default function Composer({
     void attach(pasted)
   }
 
-  const canSend = !disabled && !preparing && (text.trim().length > 0 || images.length > 0 || files.length > 0)
+  const canSend = !disabled && !preparing && !savingPages && (text.trim().length > 0 || images.length > 0 || files.length > 0)
 
   return (
     <form className={`composer${dragging ? ' dragging' : ''}`} onSubmit={handleSubmit}>
@@ -309,6 +350,9 @@ export default function Composer({
         {images.map((img, i) => (
           <div key={`${img.name}-${i}`} className="attachment">
             <img src={img.dataUrl} alt={img.name} />
+            {img.saved?.page != null && (
+              <span className="page-badge" aria-label={`Saved as page ${img.saved.page}`}>p{img.saved.page}</span>
+            )}
             <button
               type="button"
               className="remove"
@@ -335,6 +379,17 @@ export default function Composer({
           </div>
         ))}
       </div>
+      {onSaveImages && images.length > 0 && (unsaved.length > 0 ? (
+        <button type="button" className="save-writing-now" disabled={savingPages || preparing} onClick={() => void saveToWriting()}>
+          <PenLine size={13} aria-hidden="true" />
+          {savingPages ? 'Saving…' : `Save ${unsaved.length === 1 ? 'page' : `${unsaved.length} pages`} to writing`}
+        </button>
+      ) : (
+        <div className="saved-writing-now" role="status">
+          <Check size={13} aria-hidden="true" />
+          Saved to writing as {pageList(savedPages)}
+        </div>
+      ))}
       <div className="composer-row">
         <input
           ref={fileRef}

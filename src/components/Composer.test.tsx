@@ -131,6 +131,51 @@ describe('writing chip', () => {
   })
 })
 
+describe('saving photos to writing before sending', () => {
+  it('saves them on request, shows their pages, and sends them as saved', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    let finish: (saved: unknown) => void = () => {}
+    const onSaveImages = vi.fn(() => new Promise((r) => { finish = r }))
+    render(<Composer onSend={onSend} writingOn onToggleWriting={vi.fn()} onSaveImages={onSaveImages as never} />)
+    await user.upload(screen.getByLabelText('Choose images or text files'), [pngFile('p1.png'), pngFile('p2.png')])
+    await user.click(await screen.findByRole('button', { name: 'Save 2 pages to writing' }))
+    expect(onSaveImages).toHaveBeenCalledWith([expect.objectContaining({ name: 'p1.png' }), expect.objectContaining({ name: 'p2.png' })])
+    // Nothing can be sent while they're being saved.
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    const saved = [
+      { id: 'i1', name: 'p1.png', mime: 'image/png', bytes: 3, page: 12 },
+      { id: 'i2', name: 'p2.png', mime: 'image/png', bytes: 3, page: 13 },
+    ]
+    await act(async () => { finish(saved) })
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved to writing as pages 12 and 13')
+    expect(screen.getByLabelText('Saved as page 12')).toHaveTextContent('p12')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledWith('', undefined, undefined, saved)
+  })
+
+  it('sends photos not saved as ordinary images, and offers nothing with the pen off', async () => {
+    const user = userEvent.setup()
+    const onSend = vi.fn()
+    render(<Composer onSend={onSend} onToggleWriting={vi.fn()} />)
+    await user.upload(screen.getByLabelText('Choose images or text files'), pngFile('p1.png'))
+    await screen.findByRole('img', { name: 'p1.png' })
+    expect(screen.queryByRole('button', { name: /to writing$/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledWith('', [expect.objectContaining({ name: 'p1.png' })], undefined)
+  })
+
+  it('keeps the photos unsaved, and says why, when saving fails', async () => {
+    const user = userEvent.setup()
+    render(<Composer onSend={vi.fn()} writingOn onToggleWriting={vi.fn()} onSaveImages={() => Promise.reject(new Error('No such chat.'))} />)
+    await user.upload(screen.getByLabelText('Choose images or text files'), pngFile('p1.png'))
+    await user.click(await screen.findByRole('button', { name: 'Save page to writing' }))
+    expect(await screen.findByRole('button', { name: 'Save page to writing' })).toBeEnabled()
+    expect(screen.queryByLabelText(/Saved as page/)).not.toBeInTheDocument()
+  })
+})
+
 describe('writing chip and memory', () => {
   it('sets memory aside while the pen is on, and gives it back after', () => {
     const { rerender } = render(<Composer onSend={vi.fn()} memoryOn onToggleMemory={vi.fn()} writingOn onToggleWriting={vi.fn()} onPickMemories={vi.fn()} />)

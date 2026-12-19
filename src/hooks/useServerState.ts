@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type {
-  Conversation, ConversationMeta, ConversationStore, DeletedFolder, Folder, FolderUpdate, ImageUpload, Message, MessageFile, ModelLoadState, PublicConfig, Status,
+  Conversation, ConversationMeta, ConversationStore, DeletedFolder, Folder, FolderUpdate, ImageUpload, Message, MessageFile, MessageImage, ModelLoadState, PublicConfig, Status,
   SearchHit,
 } from '../types.ts'
 import type { SavedPage } from '../lib/writing.ts'
@@ -33,7 +33,9 @@ export interface ServerState {
   busy: boolean
   /** Every chat with a reply in flight, keyed by id, e.g. for the chat list. */
   working: Record<string, ChatStatus>
-  send: (text: string, images?: ImageUpload[], files?: MessageFile[]) => Promise<void>
+  send: (text: string, images?: ImageUpload[], files?: MessageFile[], saved?: MessageImage[]) => Promise<void>
+  /** Save photos attached in the composer as pages of the writing archive, before sending; throws with the server's reason. */
+  saveScans: (images: ImageUpload[]) => Promise<MessageImage[]>
   stop: () => Promise<void>
   /** Re-run the last message you sent, replacing the reply that followed it. */
   retry: () => Promise<void>
@@ -360,7 +362,7 @@ export default function useServerState(): ServerState {
     Object.entries(statuses).filter(([, st]) => st.state === 'pending'),
   )
 
-  const send = useCallback(async (text: string, images?: ImageUpload[], files?: MessageFile[]) => {
+  const send = useCallback(async (text: string, images?: ImageUpload[], files?: MessageFile[], saved?: MessageImage[]) => {
     const id = activeIdRef.current
     if (!id) return
     setStatuses((prev) => ({ ...prev, [id]: { state: 'pending', text: 'sending...', startedAt: prev[id]?.startedAt ?? null } }))
@@ -368,6 +370,7 @@ export default function useServerState(): ServerState {
       text,
       ...(images?.length ? { images } : {}),
       ...(files?.length ? { files } : {}),
+      ...(saved?.length ? { saved: saved.map(({ id, name }) => ({ id, name })) } : {}),
     })
   }, [])
 
@@ -465,6 +468,13 @@ export default function useServerState(): ServerState {
     if (id) await patchChat(id, { writing: value })
   }, [])
 
+  const saveScans = useCallback(async (images: ImageUpload[]): Promise<MessageImage[]> => {
+    const res = await post('/api/writing/scans', { chatId: activeIdRef.current, images })
+    const body = await res.json() as { saved?: MessageImage[]; error?: string }
+    if (!res.ok || !body.saved) throw new Error(body.error || 'Saving the pages failed.')
+    return body.saved
+  }, [])
+
   const saveToWriting = useCallback(async (messageId: string): Promise<SavedPage[]> => {
     const res = await post('/api/writing/pages', { chatId: activeIdRef.current, messageId })
     const body = await res.json() as { pages?: SavedPage[]; error?: string }
@@ -537,6 +547,7 @@ export default function useServerState(): ServerState {
     setMemory,
     setWriting,
     saveToWriting,
+    saveScans,
     setMemorySelection,
     setStarred,
     setFolder,

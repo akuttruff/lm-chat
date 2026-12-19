@@ -75,6 +75,18 @@ export function stampInput(text: string, now: Date = new Date()): string {
   return text ? `${text}\n\n[Sent ${when}]` : `[Sent ${when}]`
 }
 
+/**
+ * What the model is told about photos saved to the writing archive with
+ * this message, so it knows which pages they are without asking.
+ */
+export function pagesNote(images: MessageImage[] | undefined): string {
+  const pages = (images ?? []).map((i) => i.page).filter((p): p is number => p != null)
+  if (!pages.length) return ''
+  const which = pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`
+  return `[${pages.length === 1 ? 'This photo was' : 'These photos were'} saved to the writing archive as ${which}. ` +
+    `${pages.length === 1 ? 'Its transcript is' : 'Their transcripts are'} made in the background; list_pages shows when ${pages.length === 1 ? "it's" : "they're"} ready.]`
+}
+
 /** The text the model reads for this turn: the message's files in full, then its words. */
 export function withFiles(text: string, files: MessageFile[] | undefined): string {
   if (!files?.length) return text
@@ -113,7 +125,7 @@ export async function requestFor(
   // With images, the input is parts: the text, then each image as a data
   // URL (LM Studio's /api/v1/chat takes {type:'image', data_url}). Only
   // this turn carries them; the transcript names them afterwards.
-  const body: Record<string, unknown> = { model: config.model, input: inputFor(sources.readImage, text, sent.images, sent.files), stream: true }
+  const body: Record<string, unknown> = { model: config.model, input: inputFor(sources.readImage, [text, pagesNote(sent.images)].filter(Boolean).join('\n\n'), sent.images, sent.files), stream: true }
   const ctx = Number.parseInt(config.contextLength, 10)
   // Applied at load time: sending it every turn makes LM Studio JIT-load a new
   // model instance per message instead of reusing the loaded one.

@@ -13,6 +13,8 @@ export interface MessageImage {
   name: string
   mime: string
   bytes: number
+  /** Its page number in the writing archive, once saved there. */
+  page?: number
 }
 
 /** An image on its way up from the browser: already resized there, as a base64 data URL. */

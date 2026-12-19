@@ -195,6 +195,11 @@ export class Engine {
     })
   }
 
+  /** Send clients a thread whose messages changed outside a turn (pages recorded on its photos, say). */
+  refreshThread(conversationId: string): void {
+    this.publishTail(conversationId, 0)
+  }
+
   /** Generate the reply to the last message you sent again, discarding what followed it. */
   async retryTurn(conversationId: string): Promise<void> {
     const conv = this.store.get(conversationId)
@@ -212,7 +217,11 @@ export class Engine {
   async runTurn(
     conversationId: string,
     text: string,
-    { retry = false, images = [], attachments = [], files = [] }: { retry?: boolean; images?: ImageUpload[]; attachments?: MessageImage[]; files?: MessageFile[] } = {},
+    { retry = false, images = [], attachments = [], files = [] }: {
+      retry?: boolean; images?: ImageUpload[]; files?: MessageFile[]
+      /** Images already stored: a branch's originals, or photos saved to the writing archive before sending. */
+      attachments?: MessageImage[]
+    } = {},
   ): Promise<void> {
     const conv = this.store.get(conversationId)
     if (!conv) throw new Error('no such conversation')
@@ -240,7 +249,9 @@ export class Engine {
   private async runClaimed(
     conversationId: string,
     text: string,
-    { retry, uploads, attachments, files }: { retry: boolean; uploads: ReturnType<typeof decodeUpload>[]; attachments: MessageImage[]; files: MessageFile[] },
+    { retry, uploads, attachments, files }: {
+      retry: boolean; uploads: ReturnType<typeof decodeUpload>[]; attachments: MessageImage[]; files: MessageFile[]
+    },
     turn: TurnState,
   ): Promise<void> {
     const conv = this.store.get(conversationId)!
@@ -269,10 +280,11 @@ export class Engine {
 
     if (!retry) {
       const message: Message = { id: newId(), role: 'user', text }
-      // Saved first, so the message carries their ids and a retry can re-send them.
-      if (uploads.length) message.images = uploads.map((u) => this.store.saveImage(conversationId, u))
-      // Images already stored (a branch sending an edited message again, with the original's pictures).
-      else if (attachments.length) message.images = attachments
+      // Images already stored come first (photos saved to writing before
+      // sending, or a branch's originals), then new ones, saved now so the
+      // message carries their ids and a retry can re-send them.
+      const stored = uploads.map((u) => this.store.saveImage(conversationId, u))
+      if (attachments.length || stored.length) message.images = [...attachments, ...stored]
       // Text files travel on the message itself, so a retry or a branch sends them again.
       if (files.length) message.files = files
       history.push(message)

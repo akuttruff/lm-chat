@@ -30,6 +30,12 @@ interface MessageBubbleProps {
   title?: string
 }
 
+/** "Page 12", "Pages 12 and 13", "Pages 12, 13 and 14". */
+function pagesLabel(pages: number[]): string {
+  if (pages.length === 1) return `Page ${pages[0]}`
+  return `Pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`
+}
+
 /** 9003 reads better as 9.0K in a footer; small counts stay exact. */
 const compact = (n: number): string => (n >= 10000 ? `${(n / 1000).toFixed(1)}K` : String(n))
 
@@ -65,7 +71,13 @@ function MessageBubble({
           ))}
         </div>
       )}
-      {images && images.length > 0 && onSaveToWriting && id && (
+      {images && images.length > 0 && images.every((img) => img.page != null) && (
+        <div className="saved-writing">
+          <PenLine size={13} aria-hidden="true" />
+          {pagesLabel(images.map((img) => img.page!))} of writing
+        </div>
+      )}
+      {images && images.length > 0 && onSaveToWriting && id && !images.every((img) => img.page != null) && (
         <button
           type="button"
           className="save-writing"

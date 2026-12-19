@@ -712,6 +712,29 @@ describe('turns', () => {
     const none = await save('u2')
     expect(none.status).toBe(400)
     expect((await none.json() as { error: string }).error).toMatch(/no photos/)
+    // The page number is recorded on the photo, for the bubble and for later turns.
+    expect(api.store.get(id)!.messages[0]!.images![0]!.page).toBe(1)
+  })
+
+  it('saves attached photos as pages before sending, then sends them by id with their pages', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => { /* pending */ })))
+    api.store.setConfig({ model: 'qwen' })
+    const id = api.store.getConversations().activeId!
+    const dataUrl = (n: number) => `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n]).toString('base64')}`
+    const res = await send('/api/writing/scans', 'POST', { chatId: id, images: [{ name: 'p1.png', mime: 'image/png', dataUrl: dataUrl(1) }, { name: 'p2.png', mime: 'image/png', dataUrl: dataUrl(2) }] })
+    expect(res.status).toBe(200)
+    const { saved } = await res.json() as { saved: { id: string; name: string; page: number }[] }
+    expect(saved.map((s) => [s.name, s.page])).toEqual([['p1.png', 1], ['p2.png', 2]])
+    // Nothing is sent until you send it.
+    expect(api.store.get(id)!.messages).toHaveLength(0)
+    // The page numbers come from the archive, not from what the client says.
+    const turn = await send(`/api/chats/${id}/turns`, 'POST', { text: 'two pages', saved: saved.map((s) => ({ id: s.id, name: s.name, page: 99 })) })
+    expect(turn.status).toBe(202)
+    expect(api.store.get(id)!.messages.at(-1)!.images!.map((i) => i.page)).toEqual([1, 2])
+    const gone = await send(`/api/chats/${id}/turns`, 'POST', { text: 'x', saved: [{ id: 'nope', name: 'x.png' }] })
+    expect(gone.status).toBe(400)
+    expect((await gone.json() as { error: string }).error).toMatch(/no longer here/)
+    expect((await send('/api/writing/scans', 'POST', { chatId: id, images: [] })).status).toBe(400)
   })
 
   it('reports what a restart would cut off', async () => {
