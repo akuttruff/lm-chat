@@ -266,6 +266,20 @@ async function main(): Promise<void> {
 
   socket.write(Buffer.from(bridge.startConfig()))
 
+  // A radio that goes away after connecting: say so and exit nonzero, so a
+  // supervisor restarting the bridge knows it failed rather than succeeded.
+  socket.on('error', (err: Error) => {
+    console.error(`[mesh] the radio dropped: ${err.message}`)
+    stopWatching()
+    close()
+    process.exit(1)
+  })
+  socket.on('close', () => {
+    console.error('[mesh] the radio closed the connection')
+    stopWatching()
+    process.exit(1)
+  })
+
   const quit = (): void => { stopWatching(); close(); process.exit(0) }
   process.on('SIGINT', quit)
   process.on('SIGTERM', quit)
