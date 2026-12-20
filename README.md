@@ -161,6 +161,62 @@ with `uv`. Any server with the same endpoint works, with `LM_SPEECH_URL`
 and `LM_SPEECH_MODEL` pointing at it. Without one, the speak button
 reports that no voice is running.
 
+### A Meshtastic bridge
+
+Optional. Lets people with a Meshtastic radio ask the model questions over the
+mesh, and reads the answers back in pages short enough for a radio. Replies are
+logged in one conversation called **Meshtastic**, which shows in the web app
+like any other.
+
+```bash
+npm install
+MESH_NODES='!a1b2c3d4,!deadbeef' \
+  node --experimental-transform-types scripts/mesh-bridge.ts
+```
+
+| Variable | Default | Notes |
+|---|---|---|
+| `MESH_NODES` | *(required)* | Comma-separated node IDs allowed to use the bridge. `!a1b2c3d4` and `a1b2c3d4` mean the same node. |
+| `MESH_RADIO` | `tcp://127.0.0.1:4403` | The radio's firmware API. A USB radio needs its serial port relayed to TCP on this host first, e.g. `socat TCP-LISTEN:4403 /dev/cu.usbmodem123`. |
+| `MESH_CHANNEL` | `0` | The channel index the bridge answers on. Messages on other channels are ignored. |
+| `LMCHAT_URL` | `http://127.0.0.1:8010` | Must name this machine; the bridge refuses any other host. |
+
+A node sends a question as an ordinary text message on the private channel and
+gets the answer back as numbered pages, `(1/3)`, `(2/3)`, `(3/3)`. `/new` starts
+a fresh conversation and `/stop` stops the reply being written. A node that is
+not on the allowlist is told once, at most, and its message is dropped.
+
+#### Securing it
+
+The bridge sits between an open radio network and a server that has no
+authentication of its own, so the layers below are what stand between a
+stranger and your model. Keep all of them.
+
+- **Use a dedicated private channel, with a fresh random key.** Set up a channel
+  of its own rather than reusing the default one: Meshtastic's default channel
+  key is public, in every firmware, so anyone can read traffic on it. Generate a
+  new random PSK for this channel and set it only on the nodes you trust.
+- **Share the channel key privately,** out of band, to the people you mean to
+  include. The key is the only credential here. Anyone holding it can send
+  messages the bridge will see; that is why the allowlist below exists as well.
+- **The bridge never sees the key.** The radio decrypts before the bridge does,
+  so this code holds no channel key and cannot read a packet on a channel it was
+  not configured for. Keep it that way: do not add key handling to the bridge.
+- **Maintain `MESH_NODES` deliberately.** The bridge refuses to start with no
+  allowlist rather than answering the whole mesh, but an allowlist that is wrong
+  is the same as none: remove nodes you no longer trust, and treat a node's ID
+  as a credential, since anyone who learns an allowed ID still needs the channel
+  key but a leaked list tells attackers who to target.
+- **Keep the bridge on the lm-chat host.** It binds no port and proxies none --
+  it opens two outbound connections, to the radio and to lm-chat over
+  localhost -- and it refuses an `LMCHAT_URL` that is not loopback. Do not
+  forward either port to the internet, and do not point the bridge at a remote
+  lm-chat: that API has no auth, so a reachable one is someone else's open chat.
+
+Everything a stranger can do is bounded: unknown senders never reach the model,
+so they spend no tokens, and are answered at most once a minute each, so they
+cannot flood the airtime with denials.
+
 ## Setup
 
 1. Get a model server running, as above.
@@ -309,6 +365,10 @@ adds its own protections; see its README:
   change settings.
 - **Single user.** There are no accounts, and two devices editing the same
   conversation at once can overwrite each other.
+- **The Meshtastic bridge answers whoever holds the channel key,** within the
+  allowlist. Its messages land in the same store as yours and spend the same
+  tokens; treat the key and `MESH_NODES` as credentials. See *A Meshtastic
+  bridge*.
 
 ## License
 
