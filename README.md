@@ -221,6 +221,16 @@ LM Studio's server-side chat state, so one failed reply cannot make the
 model forget the thread. When that history grows past the budget set in
 Settings, the older turns are replaced by a summary the model writes.
 
+A lookup (**Explain** on a selected phrase) is a side request,
+`POST /api/lookup`, rather than a turn in the chat. The browser sends only
+the phrase, its sentence and which reply it came from. The server reads
+that reply's text from its own store, so a lookup can't be handed other
+context, and asks the chat's model, with reasoning off, for a short
+explanation of at most 300 tokens. It streams the answer back over that
+request and saves nothing. A lookup waits in the same queue for LM Studio
+as a chat reply, ahead of background jobs such as titles and summaries.
+Closing the overlay stops the model.
+
 The page itself is served from the browser's cache on every launch, so the
 app opens at once on the phone even before its network is up, and shows a
 notice if the server cannot be reached.
