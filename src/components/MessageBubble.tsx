@@ -61,7 +61,8 @@ function MessageBubble({
   const [saving, setSaving] = useState(false)
 
   return (
-    <div className={wrapClass}>
+    // The id lets a selection in the reply be looked up (useSelectionLookup).
+    <div className={wrapClass} data-message-id={role === 'assistant' && id ? id : undefined}>
       {images && images.length > 0 && (
         // Above the words, as they were attached; tap one for the full size.
         <div className="bubble-images">

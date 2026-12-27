@@ -19,6 +19,7 @@ import { ModelLoader } from './model-load.ts'
 import { ModelMemory, TooBigError } from './lm-memory.ts'
 import { FileError, makeFile } from './files.ts'
 import { WritingArchive } from './writing.ts'
+import { lookupInput, parseLookup, streamLookup } from './lookup.ts'
 import { MAX_FILES_TOTAL_CHARS, fileUploads } from '../src/lib/textFiles.ts'
 import { SpeechError, Tracks, readSpeakRequest, synthesize, trackType } from './speech.ts'
 import { isVoice, speedOf } from '../src/lib/speech.ts'
@@ -736,6 +737,41 @@ export function createApi(options: ApiOptions = {}, state: ApiState = createApiS
     if (url === '/api/search' && method === 'GET') {
       const q = new URLSearchParams(query).get('q') ?? ''
       return json(res, 200, { hits: store.search(q) })
+    }
+
+    // A phrase selected in a reply, explained in a few sentences for the
+    // overlay. Streamed to this client alone and never stored. The reply's
+    // text comes from the store, never from the client.
+    if (url === '/api/lookup' && method === 'POST') {
+      void readBody(req).then(async (raw) => {
+        const body = parseLookup(raw)
+        if (typeof body === 'string') return json(res, 400, { error: body })
+        const reply = store.get(body.conversationId)?.messages.find((m) => m.id === body.messageId)
+        if (!reply || reply.role !== 'assistant' || !reply.text) return json(res, 400, { error: 'no such reply' })
+        const config = store.getConfig()
+        if (!config.model) return json(res, 409, { error: 'choose a model in Settings first' })
+
+        const input = lookupInput({ ...body, reply: reply.text })
+        // Closing the overlay closes the request, and that stops the model.
+        const stop = new AbortController()
+        res.on('close', () => { if (!res.writableFinished) stop.abort(new Error('closed')) })
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'text/event-stream')
+        res.setHeader('Cache-Control', 'no-store')
+        res.flushHeaders()
+        const event = (data: unknown): void => { res.write(`data: ${JSON.stringify(data)}\n\n`) }
+        try {
+          for await (const text of streamLookup({ slots: engine.slots, capabilities: reasoningCapability }, config, input, stop.signal)) {
+            event({ type: 'delta', text })
+          }
+          event({ type: 'done' })
+        } catch (err) {
+          if (!stop.signal.aborted) event({ type: 'error', error: (err as Error).message })
+        }
+        res.end()
+        return undefined
+      }).catch((err: Error) => { if (!res.headersSent) json(res, 400, { error: err.message }) })
+      return undefined
     }
 
     const chat = /^\/api\/chats\/([^/]+)(\/[a-z]+)?$/.exec(url)

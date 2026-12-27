@@ -54,6 +54,12 @@ npm run screenshots                                # another; needs Google Chrom
 - **Memories.** What the model has learned about you, kept in a file you
   can read and edit, and offered to each chat or left out of it.
 - **Read aloud.** Each reply can be spoken by a local voice model.
+- **Look up a phrase in a reply.** Select a word or passage in a reply and
+  tap **Explain**. The chat's model explains it in a few sentences, as the
+  reply uses it, in a popover on a computer or a sheet from the bottom on a
+  phone or tablet. You can ask up to three follow-ups there. The explanation
+  isn't saved; **Ask in chat** sends the question to the conversation
+  instead.
 - **A writing archive for typed pages.** Turn on a chat's pen button,
   attach photos of pages from your typewriter, and tap **Save to writing**
   above the message box: they're saved at once, and each thumbnail shows

@@ -1646,3 +1646,100 @@ html, body, #root {
 
 /* An image in a reply, shown as a link rather than loaded (MarkdownText.tsx). */
 .image-link { color: var(--paper-dim); font-size: 0.92em; word-break: break-all; }
+
+/* ====== Looking up a phrase in a reply ====== */
+.lookup-chip {
+  position: fixed;
+  z-index: 55;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 12px;
+  border: 1px solid var(--moss-dim);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--paper);
+  font: inherit; font-size: 13.5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+.lookup-chip:hover { border-color: var(--moss); }
+.lookup-chip svg { color: var(--moss); }
+
+.lookup-pop {
+  position: fixed;
+  z-index: 56;
+  width: 360px; max-width: calc(100vw - 16px);
+  max-height: 50vh;
+  display: flex; flex-direction: column;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  padding: 12px 14px;
+  outline: none;
+}
+.lookup-overlay { z-index: 56; }
+.lookup-sheet {
+  display: flex; flex-direction: column;
+  max-height: 60vh; max-height: 60dvh;
+  min-height: 40vh; min-height: 40dvh;
+  outline: none;
+  padding-top: 8px;
+}
+.lookup-grab {
+  flex: 0 0 auto;
+  width: 40px; height: 5px; margin: 0 auto 10px;
+  border-radius: 3px; background: var(--line);
+  /* A larger target than it looks, for the thumb. */
+  box-shadow: 0 0 0 12px transparent;
+}
+.lookup-head { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 10px; }
+.lookup-phrase {
+  flex: 1 1 auto; min-width: 0;
+  margin: 4px 0 8px;
+  font-size: 14.5px; font-weight: 600;
+  color: var(--moss);
+  overflow-wrap: anywhere;
+}
+.lookup-body {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  font-family: var(--reply-font);
+  font-size: var(--reply-size);
+  line-height: 1.55;
+}
+.lookup-body p { margin: 0 0 0.6em; }
+.lookup-wait { color: var(--paper-dim); }
+.lookup-error { color: var(--danger); }
+.lookup-followup { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lookup-q { font-weight: 600; }
+.lookup-ask {
+  flex: 0 0 auto;
+  display: flex; gap: 8px; align-items: center;
+  margin-top: 10px;
+}
+.lookup-ask input {
+  flex: 1 1 auto; min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--paper);
+  padding: 8px 10px;
+  /* 16px keeps iOS from zooming in on focus. */
+  font: inherit; font-size: 16px;
+}
+.lookup-ask input:disabled { opacity: 0.6; }
+.lookup-to-chat {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--paper);
+  padding: 8px 10px;
+  font: inherit; font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lookup-to-chat:hover { border-color: var(--moss); }

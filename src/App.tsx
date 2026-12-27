@@ -225,6 +225,7 @@ export default function App() {
             foldThrough={active?.folded && active.summary ? active.summary.through : null}
             recap={active?.folded ? active.recap ?? null : null}
             onSaveToWriting={writingOn ? onSaveToWriting : undefined}
+            onAsk={busy ? undefined : (text) => void send(text)}
           />
         )}
       {!composer && (

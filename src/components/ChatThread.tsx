@@ -5,6 +5,11 @@ import ToolCard from './ToolCard'
 import ReasoningBlock from './ReasoningBlock'
 import SummaryNote from './SummaryNote'
 import { speaker } from './SpeakButton'
+import LookupChip from './LookupChip'
+import LookupPanel from './LookupPanel'
+import useSelectionLookup from '../hooks/useSelectionLookup'
+import type { LookupPick } from '../hooks/useSelectionLookup'
+import useMediaQuery, { WIDE } from '../hooks/useMediaQuery'
 import { computeInitialScrollState, findAnchor, saveScrollAnchor } from '../lib/scrollMemory.ts'
 import type { ContextSummary, Message } from '../types.ts'
 
@@ -39,6 +44,8 @@ interface ChatThreadProps {
    * away on 'down' and brings them back on 'up'.
    */
   onScrollDirection?: (direction: 'down' | 'up') => void
+  /** Send a message in this chat: a lookup's "Ask in chat". Absent while a reply is in flight. */
+  onAsk?: (text: string) => void
   /**
    * Hide every message up to and including this one -- what the summary
    * covers after a /compact -- behind the summary note, until "Show earlier
@@ -202,7 +209,7 @@ const ThreadRow = memo(function ThreadRow({ message, onRetry, edit, title, arriv
 /** How long a scroll must sit still before the reading position is saved. */
 const SAVE_SCROLL_DELAY_MS = 400
 
-export default function ChatThread({ messages: allMessages, summary, conversationId = 'default', onRetry, onEdit, focusMessageId, title, onScrollDirection, foldThrough, recap, onSaveToWriting }: ChatThreadProps) {
+export default function ChatThread({ messages: allMessages, summary, conversationId = 'default', onRetry, onEdit, focusMessageId, title, onScrollDirection, foldThrough, recap, onSaveToWriting, onAsk }: ChatThreadProps) {
   // The fold: everything the summary covers is out of view until asked for.
   const [unfolded, setUnfolded] = useState(false)
   const foldIndex = foldThrough != null ? allMessages.findIndex((m) => m.id === foldThrough) : -1
@@ -233,6 +240,21 @@ export default function ChatThread({ messages: allMessages, summary, conversatio
   // Each chat has its own thread (remounted per chat), so leaving one stops its voice.
   useEffect(() => () => speaker.stop(), [])
   const threadRef = useRef<HTMLDivElement>(null)
+  // Looking up a phrase selected in a reply: a popover with a mouse, a
+  // sheet on a touch screen (an iPad included, however wide).
+  const { pick, clear: clearPick } = useSelectionLookup(threadRef)
+  const [lookup, setLookup] = useState<LookupPick | null>(null)
+  const wideScreen = useMediaQuery(WIDE)
+  const coarse = useMediaQuery('(pointer: coarse)')
+  const lookupLayout = wideScreen && !coarse ? 'popover' : 'sheet'
+  const closeLookup = useCallback(() => setLookup(null), [])
+  const openLookup = (): void => {
+    if (!pick) return
+    setLookup(pick)
+    clearPick()
+    // On a phone the system's selection menu goes with the selection.
+    if (lookupLayout === 'sheet') document.getSelection()?.removeAllRanges()
+  }
   // Read once on mount: where a previous visit to this conversation left
   // off, if it left off somewhere other than the bottom. `restore` is
   // consumed by the layout effect below and then never used again --
@@ -430,6 +452,10 @@ export default function ChatThread({ messages: allMessages, summary, conversatio
             )]
           })}
       </div>
+      {pick && !lookup && <LookupChip pick={pick} below={lookupLayout === 'sheet'} onOpen={openLookup} />}
+      {lookup && (
+        <LookupPanel pick={lookup} conversationId={conversationId} layout={lookupLayout} onClose={closeLookup} onAskInChat={onAsk} />
+      )}
     </div>
   )
 }
