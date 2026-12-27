@@ -1743,3 +1743,21 @@ html, body, #root {
   white-space: nowrap;
 }
 .lookup-to-chat:hover { border-color: var(--moss); }
+
+/* On a touch screen the chip is a bar at the bottom of the thread, clear of
+   the system's selection menu, which stays beside the selection. */
+.lookup-chip.docked {
+  position: absolute;
+  left: 50%; bottom: 12px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  height: 40px; padding: 0 16px;
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+.lookup-chip-quote {
+  min-width: 0;
+  overflow: hidden; text-overflow: ellipsis;
+  color: var(--paper-dim);
+  opacity: 0.8;
+}

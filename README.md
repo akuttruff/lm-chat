@@ -55,7 +55,9 @@ npm run screenshots                                # another; needs Google Chrom
   can read and edit, and offered to each chat or left out of it.
 - **Read aloud.** Each reply can be spoken by a local voice model.
 - **Look up a phrase in a reply.** Select a word or passage in a reply and
-  tap **Explain**. The chat's model explains it in a few sentences, as the
+  tap **Explain**: beside the selection on a computer, or in a bar at the
+  bottom of the chat on a phone or tablet, where the system's Copy / Look
+  Up menu can't cover it. The chat's model explains it in a few sentences, as the
   reply uses it, in a popover on a computer or a sheet from the bottom on a
   phone or tablet. You can ask up to three follow-ups there. The explanation
   isn't saved; **Ask in chat** sends the question to the conversation

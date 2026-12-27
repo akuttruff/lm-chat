@@ -169,7 +169,7 @@ describe('looking up from the thread', () => {
       select(md, 'inherited at')
       document.dispatchEvent(new Event('selectionchange'))
     })
-    fireEvent.click(await screen.findByRole('button', { name: 'Explain' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Explain/ }))
     await screen.findByText('Copies, then replaces.')
   }
 
@@ -184,6 +184,25 @@ describe('looking up from the thread', () => {
     media(['(min-width: 900px)', '(pointer: coarse)'])
     await openFromThread()
     expect(document.querySelector('.lookup-sheet')).toBeTruthy()
+  })
+
+  it('on a touch screen the chip docks at the thread\'s bottom, naming the phrase', async () => {
+    media(['(pointer: coarse)'])
+    vi.stubGlobal('fetch', vi.fn(async () => lookupStream(['Copies, then replaces.'])))
+    render(<ChatThread messages={messages} conversationId="c1" />)
+    const md = await waitFor(() => {
+      const el = document.querySelector('[data-message-id="a1"] .md p')
+      if (!el?.textContent?.includes('fork')) throw new Error('not rendered yet')
+      return el
+    })
+    act(() => {
+      select(md, 'inherited at')
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    const chip = await screen.findByRole('button', { name: /^Explain/ })
+    expect(chip.classList.contains('docked')).toBe(true)
+    expect(chip.parentElement?.classList.contains('thread-wrap')).toBe(true)
+    expect(chip.textContent).toContain('“inherited at”')
   })
 
   it('no chip for your own message', async () => {

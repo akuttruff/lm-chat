@@ -452,7 +452,7 @@ export default function ChatThread({ messages: allMessages, summary, conversatio
             )]
           })}
       </div>
-      {pick && !lookup && <LookupChip pick={pick} below={lookupLayout === 'sheet'} onOpen={openLookup} />}
+      {pick && !lookup && <LookupChip pick={pick} docked={lookupLayout === 'sheet'} onOpen={openLookup} />}
       {lookup && (
         <LookupPanel pick={lookup} conversationId={conversationId} layout={lookupLayout} onClose={closeLookup} onAskInChat={onAsk} />
       )}
